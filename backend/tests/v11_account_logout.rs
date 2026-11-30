@@ -358,6 +358,19 @@ async fn test_p2_04_injected_secret_delete_failure_returns_500_with_error_code()
     assert!(codes.contains(&"LOCAL_SECRET_DELETE_FAILED"));
 }
 
+// Keep the endpoint reserved and drop every connection without an HTTP response.
+// A fixed unused port can instead belong to a concurrently running test server.
+async fn disconnected_remote() -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        while let Ok((connection, _)) = listener.accept().await {
+            drop(connection);
+        }
+    });
+    (origin, task)
+}
+
 /// P2-05: Offline remote revocation leaves pending task; retry_registered_profile_revocations completes it when remote is available
 #[tokio::test]
 async fn test_p2_05_offline_remote_revocation_retry_without_activating_profile() {
@@ -367,8 +380,9 @@ async fn test_p2_05_offline_remote_revocation_retry_without_activating_profile()
     let secret_store = Arc::new(InMemorySecretStore::new());
 
     // Prepare Account Profile
+    let (offline_origin, offline_remote) = disconnected_remote().await;
     let scope = ScopeKey {
-        service_origin: "http://127.0.0.1:59999".into(), // currently unreachable
+        service_origin: offline_origin.clone(),
         account_id: "user-pending-revoke".into(),
     };
     let plan = ProfileManager::prepare_profile(app_data, &scope, ActivationChoice::OpenAccountOnly)
@@ -398,10 +412,11 @@ async fn test_p2_05_offline_remote_revocation_retry_without_activating_profile()
         .logout(
             &plan.lease,
             Some(session_id),
-            Some("http://127.0.0.1:59999"),
+            Some(&offline_origin),
             Some("user-pending-revoke"),
         )
         .await;
+    offline_remote.abort();
 
     assert!(report.local_signed_out);
     assert_eq!(
@@ -519,6 +534,7 @@ async fn test_p2_06_exhausted_retries_and_missing_token_retain_rows_as_unknown()
     assert_eq!(err_missing, "REVOKE_CREDENTIAL_MISSING");
 
     // 2. Insert record with attempts = 4, store token, let it fail -> reaches 5 attempts -> RETRY_EXHAUSTED
+    let (offline_origin, offline_remote) = disconnected_remote().await;
     let session_exhaust = "sess-exhaust-test";
     let revoke_ref = revoke_session_token_ref(session_exhaust);
     secret_store
@@ -533,7 +549,7 @@ async fn test_p2_06_exhausted_retries_and_missing_token_retain_rows_as_unknown()
         .insert_pending_revocation(
             session_exhaust,
             "scope-2",
-            "http://127.0.0.1:59998", // unreachable
+            &offline_origin,
             "user-2",
             now - 1000,
             None,
@@ -549,6 +565,7 @@ async fn test_p2_06_exhausted_retries_and_missing_token_retain_rows_as_unknown()
 
     let confirmed = service.retry_pending_revocations(now).await.unwrap();
     assert_eq!(confirmed, 0);
+    offline_remote.abort();
 
     let err_exhaust: String = db
         .conn()
