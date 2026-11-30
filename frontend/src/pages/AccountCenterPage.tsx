@@ -22,6 +22,7 @@ import {
   type LogoutReport,
 } from "../api/cloud";
 import { Badge, Button, EmptyState, Input, Skeleton, Tabs, ConfirmDialog } from "../components/ui";
+import { useContentTransition } from "../components/ui/surfaceMotion";
 import PageShell from "../components/layout/PageShell";
 import { identityPresentation, syncPresentation } from "../features/cloud/cloudPresentation";
 import { LifecycleJobsPanel } from "../features/cloud/LifecycleJobsPanel";
@@ -53,6 +54,7 @@ export default function AccountCenterPage() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"login" | "register">("login");
+  const accountForm = useContentTransition<HTMLDivElement>(mode);
   const [showSwitchLogin, setShowSwitchLogin] = useState(false);
   const [form, setForm] = useState({ cloud_base_url: "http://127.0.0.1:8787/api/v1", email: "", password: "", display_name: "" });
   const [lifecycleJob, setLifecycleJob] = useState<LifecycleJob | null>(null);
@@ -108,6 +110,7 @@ export default function AccountCenterPage() {
       ? await loginCloud(form)
       : await registerCloud({ ...form, display_name: form.display_name || undefined });
     if (result.ok) {
+      window.dispatchEvent(new Event("yilian:profile-transition"));
       setForm((current) => ({ ...current, password: "" }));
       try {
         const { invoke } = await import("@tauri-apps/api/core");
@@ -126,6 +129,7 @@ export default function AccountCenterPage() {
     const result = await logoutCloud();
     if (result.ok) {
       retainConflictRequestsForScope(null);
+      window.dispatchEvent(new Event("yilian:profile-transition"));
       setLastLogoutReport(result.data.report);
       try {
         const { invoke } = await import("@tauri-apps/api/core");
@@ -292,7 +296,7 @@ export default function AccountCenterPage() {
                     </Button>
                   )}
                 </div>
-                <div id={`panel-${mode}`} role="tabpanel" aria-labelledby={`tab-${mode}`}>
+                <div ref={accountForm} id={`panel-${mode}`} role="tabpanel" aria-labelledby={`tab-${mode}`}>
                   <div className="cloud-form-grid">
                     {mode === "register" ? (
                       <Input

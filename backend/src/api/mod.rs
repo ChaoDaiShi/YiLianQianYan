@@ -10,6 +10,7 @@ pub(crate) mod access_rules;
 pub(crate) mod agents;
 pub use agents::{read_companion_display, CompanionDisplay};
 mod desktop_perception;
+pub(crate) mod desktop_workbench;
 pub use desktop_perception::{read_screen_permission, ScreenPermission};
 pub(crate) mod activity_events;
 pub(crate) mod approvals;

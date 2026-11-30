@@ -106,6 +106,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
   const [systemPrefersDark, setSystemPrefersDark] = useState(readSystemPrefersDark);
   const resolvedScheme = resolveColorScheme(theme.mode, systemPrefersDark);
+  const desktopWidget = typeof window !== "undefined" && window.location.pathname === "/floating/desktop-widget";
+
+  useEffect(() => {
+    if (!desktopWidget) return;
+    const sync = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && (event.key === STORAGE_KEY || event.key === null)) {
+        setTheme(loadStored());
+      }
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [desktopWidget]);
 
   useEffect(() => {
     if (theme.mode !== "system" || typeof window.matchMedia !== "function") return;
@@ -119,13 +131,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [theme.mode]);
 
   useEffect(() => {
-    void loadBgImage().then(setBgImageUrl);
-  }, []);
+    if (!desktopWidget) void loadBgImage().then(setBgImageUrl);
+  }, [desktopWidget]);
 
   useEffect(() => {
     applyThemeToDom(theme, resolvedScheme, bgImageUrl);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(theme));
-  }, [theme, resolvedScheme, bgImageUrl]);
+    if (!desktopWidget) localStorage.setItem(STORAGE_KEY, JSON.stringify(theme));
+  }, [theme, resolvedScheme, bgImageUrl, desktopWidget]);
 
   const setPreset = useCallback((id: PresetId) => {
     if (id === "custom") return;

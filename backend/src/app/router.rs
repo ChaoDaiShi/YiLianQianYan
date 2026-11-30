@@ -30,6 +30,7 @@ use control::{control_plane_cors, require_control_session};
 pub fn build_router(server: Arc<AppServer>) -> Router {
     let protected = Router::new()
         .merge(crate::modules::onboarding::router())
+        .merge(crate::api::desktop_workbench::router())
         .merge(crate::modules::resource::policy::router())
         .merge(crate::api::activity_events::router())
         .route(

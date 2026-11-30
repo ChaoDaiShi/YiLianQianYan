@@ -24,6 +24,7 @@ pub(crate) mod conversation_recall;
 pub mod conversation_turns;
 mod conversations;
 pub mod creations;
+pub(crate) mod desktop_workbench;
 pub mod execution_outcomes;
 mod goal_events;
 pub mod knowledge;
@@ -170,6 +171,7 @@ impl Database {
             migrations::MigrationOwner::V1TaskWorld,
             include_str!("activity_events.sql"),
         ))?;
+        db.initialize_desktop_workbench()?;
         db.replay_memory_purges()?;
         // Seed after migrations so the lock is released between calls
         db.seed_builtin_workflows()?;

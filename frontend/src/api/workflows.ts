@@ -141,7 +141,7 @@ export type WorkflowApprovalEvent =
       status: WorkflowRunStatus;
     }
   | {
-      type: "workflow_approval_error";
+      type: "workflow_approval_error" | "task_approval_error";
       approval_id: string;
       workflow_run_id?: string | null;
       workflow_node_id?: string | null;

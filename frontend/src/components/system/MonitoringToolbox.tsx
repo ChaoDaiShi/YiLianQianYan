@@ -1,5 +1,6 @@
+import WorkflowApprovalCard from "../workflow/WorkflowApprovalCard";
 import TaskCanvasApproval from "../../features/task-world/capability-picker/TaskCanvasApproval";
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { listPendingApprovals } from "../../api/approvals";
 import { getIsolationStatus } from "../../api/system";
@@ -20,13 +21,25 @@ export default function MonitoringToolbox({ data, health }: { data: Record<strin
   const [approvalOpen, setApprovalOpen] = useState(false);
   const location = useLocation(); const navigate = useNavigate();
   useEffect(() => { setLayout(preferences.monitor); }, [preferences]);
-  useEffect(() => { setApprovalOpen(new URLSearchParams(location.search).get("card") === "approvals"); }, [location.search]);
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async () => {
+    const sequence = ++refreshSequence.current;
     const [pending, diagnostic] = await Promise.allSettled([listPendingApprovals(), getIsolationStatus()]);
+    if (refreshSequence.current !== sequence) return;
     setApprovals(pending.status === "fulfilled" ? pending.value : null);
     setDiagnostics(diagnostic.status === "fulfilled" ? diagnostic.value as unknown as Record<string, unknown> : null);
   }, []);
   useVisibleRefresh(refresh);
+  useEffect(() => {
+    const open = new URLSearchParams(location.search).get("card") === "approvals";
+    setApprovalOpen(open);
+    if (open) { setApprovals(undefined); void refresh(); }
+  }, [location.search, refresh]);
+  const requestedApproval = new URLSearchParams(location.search).get("approval");
+  const visibleApprovals = requestedApproval
+    ? approvals?.filter(item => item.approval_id === requestedApproval)
+    : approvals;
+  useEffect(() => { if (approvalOpen) void refresh(); }, [approvalOpen, requestedApproval, refresh]);
   const values: Record<string, string> = {
     health: [health?.version && "应用 " + health.version, health?.policy_version && "策略 " + health.policy_version].filter(Boolean).join(" · ") || "版本暂时不可用",
     processes: typeof data?.process_count === "number" ? `${data.process_count} 个系统进程` : "unavailable",
@@ -63,8 +76,18 @@ export default function MonitoringToolbox({ data, health }: { data: Record<strin
       </div><p className="mt-2 text-xs text-[var(--text-faint)]">仅显示实际接口数据；页面隐藏时停止自动刷新，前台最多每 30 秒刷新一次。</p>
     </>}
     </details>
-    <Modal open={approvalOpen} onClose={() => { setApprovalOpen(false); const params = new URLSearchParams(location.search); if (params.get("card") === "approvals") { params.delete("card"); const search = params.toString(); navigate({ pathname: location.pathname, search: search ? `?${search}` : "" }, { replace: true }); } }} title="待审批操作">
-      {approvals === undefined ? <p role="status">正在读取待审批操作…</p> : approvals === null ? <p role="alert">暂时无法读取审批，请重试。</p> : approvals.length === 0 ? <p>暂无待审批操作。</p> : approvals.map((approval) => approval.task_graph_id ? <TaskCanvasApproval key={approval.approval_id} approval={approval} onResolved={refresh}/> : <div key={approval.approval_id} className="mb-3"><p>{approval.tool_name}</p><Button variant="secondary" onClick={() => navigate(`/chat/${encodeURIComponent(approval.conversation_id)}`)}>前往对应对话核对并审批</Button></div>)}
+    <Modal open={approvalOpen} onClose={() => { setApprovalOpen(false); const params = new URLSearchParams(location.search); if (params.get("card") === "approvals") { params.delete("card"); params.delete("approval"); const search = params.toString(); navigate({ pathname: location.pathname, search: search ? `?${search}` : "" }, { replace: true }); } }} title="待审批操作">
+      {approvals === undefined ? <p role="status">正在读取待审批操作…</p>
+        : approvals === null ? <p role="alert">暂时无法读取审批，请重试。</p>
+        : visibleApprovals?.length === 0 ? <p>{requestedApproval ? "这项审批已处理或已失效。" : "暂无待审批操作。"}</p>
+        : visibleApprovals?.map(approval => {
+          if (approval.task_graph_id) return <TaskCanvasApproval key={approval.approval_id} approval={approval} onResolved={refresh}/>;
+          if (approval.workflow_run_id || approval.task_id) return <WorkflowApprovalCard key={approval.approval_id} approval={approval} onDecision={refresh}/>;
+          return <div key={approval.approval_id} className="mb-3">
+            <p>{approval.tool_name}</p>
+            <Button variant="secondary" onClick={() => navigate(`/chat/${encodeURIComponent(approval.conversation_id)}`)}>前往对应对话核对并审批</Button>
+          </div>;
+        })}
       <Button variant="secondary" onClick={() => void refresh()}>刷新审批</Button>
     </Modal>
   </>;

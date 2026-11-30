@@ -1,6 +1,6 @@
 {
   "identifier": "desktop-widget",
-  "description": "Allow the experimental widget to close itself",
+  "description": "Desktop workbench window lifecycle and scoped event subscriptions",
   "webviews": ["desktop-widget"],
-  "permissions": ["core:window:allow-close"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

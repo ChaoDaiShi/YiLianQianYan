@@ -35,7 +35,7 @@ export default function WorkflowApprovalCard({
     setBusyAction(actionType);
     setMessage("");
     action((event) => {
-      if (event.type === "workflow_approval_error") {
+      if (event.type === "workflow_approval_error" || event.type === "task_approval_error") {
         setMessage(event.error || "审批处理失败");
       }
       if (event.type === "approval_resolved" || event.type === "workflow_run_updated") {
@@ -75,7 +75,7 @@ export default function WorkflowApprovalCard({
     <div
       className="glass-card rounded-[var(--radius-md)] border border-[var(--warning)]/40 bg-[var(--surface-solid)] p-4 space-y-3 shadow-card-token"
       role="region"
-      aria-label="工作流审批"
+      aria-label={approval.workflow_run_id ? "工作流审批" : "任务审批"}
     >
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2.5">
         <div className="flex items-center gap-2 min-w-0">

@@ -255,26 +255,27 @@ pub(crate) async fn desktop_pet_fullscreen_policy(
 }
 
 #[cfg(windows)]
-fn foreground_fills_monitor(pet: windows::Win32::Foundation::HWND) -> bool {
+pub(crate) fn foreground_fills_monitor(board: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::{
         Foundation::RECT,
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL},
         UI::WindowsAndMessaging::{
-            GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect,
+            GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect,
         },
     };
-    // Only compare geometry. The desktop pet does not read other window content.
+    // Only compare window geometry and class; never read foreground window content.
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.is_invalid()
-            || [pet, GetDesktopWindow(), GetShellWindow()].contains(&foreground)
+            || [board, GetDesktopWindow(), GetShellWindow()].contains(&foreground)
         {
             return false;
         }
-        let monitor = MonitorFromWindow(pet, MONITOR_DEFAULTTONULL);
-        if monitor.is_invalid() || MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL) != monitor {
-            return false;
-        }
+        // Explorer's desktop can be hosted by WorkerW after Win+D or a shell restart.
+        let mut class = [0u16; 64];
+        let length = GetClassNameW(foreground, &mut class);
+        let monitor = MonitorFromWindow(board, MONITOR_DEFAULTTONULL);
+        let foreground_monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL);
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -285,11 +286,73 @@ fn foreground_fills_monitor(pet: windows::Win32::Foundation::HWND) -> bool {
         {
             return false;
         }
-        let screen = info.rcMonitor;
-        rect.left <= screen.left
-            && rect.top <= screen.top
-            && rect.right >= screen.right
-            && rect.bottom >= screen.bottom
+        is_fullscreen_application(
+            monitor == foreground_monitor,
+            &String::from_utf16_lossy(&class[..length as usize]),
+            rect,
+            info.rcMonitor,
+        )
+    }
+}
+
+#[cfg(windows)]
+fn is_fullscreen_application(
+    same_monitor: bool,
+    class: &str,
+    window: windows::Win32::Foundation::RECT,
+    screen: windows::Win32::Foundation::RECT,
+) -> bool {
+    same_monitor
+        && !matches!(class, "WorkerW" | "Progman")
+        && window.left <= screen.left
+        && window.top <= screen.top
+        && window.right >= screen.right
+        && window.bottom >= screen.bottom
+}
+
+#[cfg(all(windows, test))]
+mod fullscreen_tests {
+    use super::is_fullscreen_application;
+    use windows::Win32::Foundation::RECT;
+    #[test]
+    fn only_same_screen_fullscreen_apps_hide_the_workbench() {
+        let side = RECT {
+            left: -1920,
+            top: 40,
+            right: 0,
+            bottom: 1120,
+        };
+        assert!(is_fullscreen_application(true, "Player", side, side));
+        let covers_edges = RECT {
+            left: -1924,
+            top: 36,
+            right: 4,
+            bottom: 1124,
+        };
+        assert!(is_fullscreen_application(
+            true,
+            "Player",
+            covers_edges,
+            side
+        ));
+        for class in ["WorkerW", "Progman"] {
+            assert!(!is_fullscreen_application(true, class, side, side));
+        }
+        assert!(!is_fullscreen_application(false, "Player", side, side));
+        for partial in [
+            RECT {
+                bottom: 1080,
+                ..side
+            },
+            RECT {
+                left: -1919,
+                ..side
+            },
+            RECT { top: 41, ..side },
+            RECT { right: -1, ..side },
+        ] {
+            assert!(!is_fullscreen_application(true, "Player", partial, side));
+        }
     }
 }
 
@@ -300,45 +363,7 @@ pub(crate) async fn desktop_widget_set(
     open: bool,
 ) -> Result<(), String> {
     crate::desktop_perception::trusted_main(&view)?;
-    if let Some(window) = app.get_webview_window(DESKTOP_WIDGET_LABEL) {
-        return if open { window.show() } else { window.close() }
-            .map_err(|error| error.to_string());
-    }
-    if !open {
-        return Ok(());
-    }
-    let builder = WebviewWindowBuilder::new(
-        &app,
-        DESKTOP_WIDGET_LABEL,
-        WebviewUrl::App("floating/desktop-widget".into()),
-    )
-    .title("忆涟桌面组件")
-    .inner_size(272.0, 112.0)
-    .decorations(false)
-    .resizable(false)
-    .always_on_bottom(true)
-    .skip_taskbar(true)
-    .visible(false);
-    #[cfg(all(debug_assertions, feature = "native-browser-fixture"))]
-    let builder = builder.data_directory(
-        crate::browser::fixture_root()
-            .ok_or("Native fixture root is unavailable")?
-            .join("main-webview"),
-    );
-    let window = builder.build().map_err(|error| error.to_string())?;
-    if let Some(monitor) = window
-        .primary_monitor()
-        .map_err(|error| error.to_string())?
-    {
-        let area = monitor.work_area();
-        window
-            .set_position(PhysicalPosition::new(
-                area.position.x + 24,
-                area.position.y + 48,
-            ))
-            .map_err(|error| error.to_string())?;
-    }
-    window.show().map_err(|error| error.to_string())
+    crate::workbench::set_open(&app, open).await
 }
 fn label(kind: &str) -> Result<&'static str, String> {
     match kind {

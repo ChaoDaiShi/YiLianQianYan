@@ -5,7 +5,8 @@ import BrowserPage from "../features/browser/BrowserPage";
 import WorkspaceSurface from "./workspace/WorkspaceSurface";
 import DesktopSurfaceSkeleton from "./desktop/DesktopSurfaceSkeleton";
 import DesktopPet from "./desktop/DesktopPet";
-import DesktopWidget from "./desktop/DesktopWidget";
+
+import { useDesktopWorkbenchBridge } from "./desktop/desktopWorkbenchBridge";
 import { useDesktopPetChatBridge } from "./desktop/desktopPetChat";
 import { resolveSurfaceHostMode } from "./surfaceHost";
 import { useLocation } from "react-router-dom";
@@ -31,13 +32,14 @@ export function useBrowserNavigationEvents() {
 
 export default function AppRoot() {
   const { pathname } = useLocation();
-  if (pathname === "/floating/desktop-widget") return <DesktopWidget />;
+
   return pathname === "/floating/pet" ? <DesktopPet /> : <AppSurface />;
 }
 
 function AppSurface() {
   const { pathname } = useLocation();
   useBrowserNavigationEvents();
+  useDesktopWorkbenchBridge(pathname !== "/browser/window" && !pathname.startsWith("/floating/"));
   useDesktopPetChatBridge(pathname !== "/browser/window" && !pathname.startsWith("/floating/"));
   if (pathname === "/browser/window") return <BrowserPage detached />;
   if (pathname === "/floating/call") return <CallOverlay />;

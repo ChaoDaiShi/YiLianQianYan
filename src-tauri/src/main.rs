@@ -29,6 +29,7 @@ mod desktop_wallpaper;
 mod floating;
 mod software;
 mod software_bridge;
+mod workbench;
 mod workspace_folder;
 #[cfg(all(feature = "native-browser-fixture", not(debug_assertions)))]
 compile_error!("native-browser-fixture is a local debug-only diagnostic target");
@@ -481,10 +482,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     const TOGGLE_MAIN_WINDOW: &str = "tray-toggle-main-window";
     const TOGGLE_DESKTOP_PET: &str = "tray-toggle-desktop-pet";
     const TOGGLE_FLOATING_WINDOWS: &str = "tray-toggle-floating-windows";
+    const OPEN_WORKBENCH: &str = "tray-open-desktop-workbench";
     let main = MenuItem::with_id(app, TOGGLE_MAIN_WINDOW, "显示主窗口", true, None::<&str>)?;
     let floating = MenuItem::with_id(app, TOGGLE_FLOATING_WINDOWS, "显示浮窗", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit-app", "退出忆涟千言", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&main, &quit])?;
+    let board = MenuItem::with_id(app, OPEN_WORKBENCH, "显示桌面卡片", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&main, &board, &quit])?;
     app.manage(MainWindowTrayItem(main));
     if floating::DESKTOP_PET_ENABLED {
         let pet =
@@ -513,6 +516,14 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 tauri::async_runtime::spawn(async move { floating::toggle_desktop_pet(&app) });
             }
             TOGGLE_FLOATING_WINDOWS => toggle_floating_tray_windows(app),
+            OPEN_WORKBENCH => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = workbench::set_open(&app, true).await {
+                        tracing::warn!(%error, "Could not open desktop workbench");
+                    }
+                });
+            }
             "quit-app" => app.exit(0),
             _ => {}
         })
@@ -700,6 +711,8 @@ fn main() {
         .on_menu_event(handle_desktop_pet_menu)
         .manage(ControlSessionState(control_token))
         .manage(DesktopBackendPort(backend_port))
+        .manage(workbench::Controller::default())
+        .manage(workbench::bridge::Transport::new().expect("loopback transport"))
         .manage(desktop_perception::CaptureSessions::default())
         .manage(floating::DesktopPetFullscreen::default())
         .manage(DesktopExit {
@@ -730,6 +743,19 @@ get_control_session_token,
             floating::desktop_pet_resize,
             floating::desktop_pet_fullscreen_policy,
             floating::desktop_widget_set,
+            workbench::desktop_workbench_monitors,
+            workbench::desktop_workbench_close,
+            workbench::desktop_workbench_monitor_set,
+            workbench::desktop_workbench_edit,
+            workbench::desktop_workbench_regions,
+            #[cfg(windows)]
+            workbench::shortcuts::desktop_shortcuts,
+            #[cfg(windows)]
+            workbench::shortcuts::desktop_shortcut_icon,
+            #[cfg(windows)]
+            workbench::shortcuts::desktop_shortcut_open,
+            workbench::bridge::desktop_workbench_request,
+            workbench::bridge::desktop_workbench_cover,
             desktop_perception::desktop_capture_screen,
             desktop_perception::desktop_cancel_capture,
             desktop_wallpaper::desktop_wallpaper_status,
@@ -769,6 +795,19 @@ get_control_session_token,
             floating::desktop_pet_resize,
             floating::desktop_pet_fullscreen_policy,
             floating::desktop_widget_set,
+            workbench::desktop_workbench_monitors,
+            workbench::desktop_workbench_close,
+            workbench::desktop_workbench_monitor_set,
+            workbench::desktop_workbench_edit,
+            workbench::desktop_workbench_regions,
+            #[cfg(windows)]
+            workbench::shortcuts::desktop_shortcuts,
+            #[cfg(windows)]
+            workbench::shortcuts::desktop_shortcut_icon,
+            #[cfg(windows)]
+            workbench::shortcuts::desktop_shortcut_open,
+            workbench::bridge::desktop_workbench_request,
+            workbench::bridge::desktop_workbench_cover,
             desktop_perception::desktop_capture_screen,
             desktop_perception::desktop_cancel_capture,
             desktop_wallpaper::desktop_wallpaper_status,
@@ -802,7 +841,7 @@ get_control_session_token,
                         }
                     }
                 }
-            } else if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            } else if window.label() != workbench::LABEL && matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                 let _ = window
                     .app_handle()
                     .emit_to("main", "floating:closed", window.label());
@@ -814,6 +853,14 @@ get_control_session_token,
             tracing::info!("desktop browser host installed");
             setup_tray(app)?;
             tracing::info!("desktop tray ready");
+            if backend_port.is_some() {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = workbench::preferences::restore(&handle).await {
+                        tracing::warn!(%error, "Could not restore desktop cards");
+                    }
+                });
+            }
             if let Some(mut events) = companion_events {
                 let desktop = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

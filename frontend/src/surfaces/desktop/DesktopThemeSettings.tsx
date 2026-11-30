@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Window } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
 import { Button } from "../../components/ui";
 import { useTheme } from "../../theme";
 
@@ -25,8 +23,6 @@ export default function DesktopThemeSettings() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [linkTheme, setLinkTheme] = useState(() => localStorage.getItem(LINK_THEME_KEY) === "true");
-  const [widget, setWidget] = useState<boolean | null>(null);
-  const [widgetBusy, setWidgetBusy] = useState(false);
 
   async function refresh() {
     setError("");
@@ -43,31 +39,6 @@ export default function DesktopThemeSettings() {
   }
 
   useEffect(() => { void refresh(); }, []);
-  useEffect(() => {
-    let active = true;
-    let stop: (() => void) | undefined;
-    const sync = () => {
-      void Window.getByLabel("desktop-widget")
-        .then(value => { if (active) setWidget(Boolean(value)); })
-        .catch(() => undefined);
-    };
-    sync();
-    void listen<string>("floating:closed", event => {
-      if (active && event.payload === "desktop-widget") setWidget(false);
-    }).then(dispose => { if (active) stop = dispose; else dispose(); }).catch(() => undefined);
-    window.addEventListener("focus", sync);
-    return () => { active = false; stop?.(); window.removeEventListener("focus", sync); };
-  }, []);
-
-  async function toggleWidget() {
-    setWidgetBusy(true);
-    try {
-      await invoke("desktop_widget_set", { open: !widget });
-      setWidget(!widget);
-    } catch (error) { setError(String(error)); }
-    finally { setWidgetBusy(false); }
-  }
-
   async function apply() {
     if (!pending) return;
     setBusy(true);
@@ -163,8 +134,6 @@ export default function DesktopThemeSettings() {
           <Button size="sm" onClick={() => void apply()}>确认</Button>
         </div>
       </div>}
-      <label className="block text-sm"><input type="checkbox" checked={widget === true} disabled={widget === null || widgetBusy}
-        onChange={() => void toggleWidget()} /> 显示桌面组件（实验）</label>
       {busy && <p role="status" className="text-sm">正在与壁纸提供者通信…</p>}
       {status && <p role="status" className="text-sm">{status}</p>}
       {error && <p role="alert" className="break-words text-sm text-[var(--danger)]">{error}</p>}

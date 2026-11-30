@@ -47,6 +47,11 @@ impl ScopedDb {
         self.active_lease.read().clone()
     }
 
+    pub(crate) fn opened_profile_is_active(&self) -> bool {
+        let active = self.active_lease.read();
+        active.scope_id == self.lease.scope_id && active.generation == self.lease.generation
+    }
+
     pub fn db(&self) -> &Database {
         &self.db
     }
