@@ -74,7 +74,7 @@ export default function SettingsPage() {
           ))}
         </div>
       </nav>
-      <details className="settings-overview-more">
+      <details className="settings-overview-more ui-disclosure">
         <summary>更多设置</summary>
         <div className="settings-overview-grid">
           <SettingsGroup title="其他服务" sections={["search", "vision", "image", "embedding"]} onOpen={setSection} advanced />

@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import ChatView from "../components/chat/ChatView";
 import { ProcessDisplayProvider } from "../components/chat/ProcessDisplay";
 import ConversationSidebar from "../components/chat/ConversationSidebar";
+import { useConversationSidebarState } from "../components/chat/useConversationSidebarState";
 import ConversationBranchesDialog from "../components/chat/ConversationBranchesDialog";
 import {
   getDrawerState,
@@ -89,6 +90,16 @@ export default function ChatPage() {
     if (activityMode === "chat") setGitOpen(false);
   }, [activityMode]);
   const conversationToggleRef = useRef<HTMLButtonElement>(null);
+  const historyState = useConversationSidebarState(conversationId, familyEntries);
+  const historyOpen = workspaceMode === "narrow" ? conversationDrawerOpen : !historyCollapsed;
+  const conversationTitle = familyEntries.find(row => row.id === conversationId)?.title;
+  const closeHistory = () => {
+    if (workspaceMode === "narrow") setConversationDrawerOpen(false);
+    else {
+      conversationToggleRef.current?.focus({ preventScroll: true });
+      setHistoryCollapsed(true);
+    }
+  };
   const executionToggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -153,7 +164,12 @@ export default function ChatPage() {
             if (next) setExecutionDrawerOpen(false);
             return next;
           });
-        } else setHistoryCollapsed((prev) => !prev);
+        } else {
+          if (!historyCollapsed && target?.closest("#chat-history-panel")) {
+            conversationToggleRef.current?.focus({ preventScroll: true });
+          }
+          setHistoryCollapsed(prev => !prev);
+        }
       } else if (event.key === "j" || event.key === "J") {
         event.preventDefault();
         if (workspaceMode === "full") {
@@ -170,7 +186,7 @@ export default function ChatPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [workspaceMode]);
+  }, [workspaceMode, historyCollapsed]);
 
   useEffect(() => {
     if (context.conversational_anchor?.conversation_id !== conversationId) {
@@ -246,7 +262,7 @@ export default function ChatPage() {
     }
   }, [workspaceMode, openDrawer]);
 
-  const conversationSidebar = (onClose?: () => void) => (
+  const conversationSidebar = (closeOnSelect: boolean) => (
     <ConversationSidebar
       families={families}
       conversations={familyEntries}
@@ -256,7 +272,10 @@ export default function ChatPage() {
       activeId={conversationId}
       onSelect={(nextId) => onConversationChange(nextId)}
       onNew={() => onConversationChange(null)}
-      onClose={onClose}
+      onClose={closeHistory}
+      visible={historyOpen}
+      closeOnSelect={closeOnSelect}
+      history={historyState}
     />
   );
 
@@ -269,16 +288,17 @@ export default function ChatPage() {
       data-chat-view={conversationId ? "conversation" : "home"}
       data-mode={workspaceMode}
       style={{ gridTemplateColumns: workspaceMode === "full"
-        ? `${historyCollapsed ? "" : "250px "}minmax(0, 1fr)${executionCollapsed ? "" : " 360px"}`
-        : workspaceMode === "compact" && !historyCollapsed ? "240px minmax(0, 1fr)" : "minmax(0, 1fr)" }}
+        ? `${historyCollapsed ? 0 : 250}px minmax(0, 1fr) ${executionCollapsed ? 0 : 360}px`
+        : workspaceMode === "compact" ? `${historyCollapsed ? 0 : 240}px minmax(0, 1fr)` : "minmax(0, 1fr)" }}
       data-history-collapsed={historyCollapsed ? "true" : "false"}
       data-execution-collapsed={
         workspaceMode === "full" && executionCollapsed ? "true" : "false"
       }
     >
-      {workspaceMode !== "narrow" && !historyCollapsed && (
-        <div className="conversation-region min-h-0 border-r border-[var(--border)]">
-          {conversationSidebar(() => setHistoryCollapsed(true))}
+      {workspaceMode !== "narrow" && (
+        <div id="chat-history-panel" className="conversation-region min-h-0"
+          aria-hidden={!historyOpen} ref={element => { if (element) element.inert = !historyOpen; }}>
+          <div className="conversation-region-inner">{conversationSidebar(false)}</div>
         </div>
       )}
 
@@ -287,11 +307,13 @@ export default function ChatPage() {
           open={conversationDrawerOpen}
           side="left"
           title="任务"
-          onClose={() => setConversationDrawerOpen(false)}
+          id="chat-history-panel"
+          animated
+          onClose={closeHistory}
           returnFocusRef={conversationToggleRef}
           showHeader={false}
         >
-          {conversationSidebar(() => setConversationDrawerOpen(false))}
+          {conversationSidebar(true)}
         </Drawer>
       )}
 
@@ -318,8 +340,10 @@ export default function ChatPage() {
           }}><GitBranch size={15}/><span>Git</span></button>}
         </nav>}
         conversationToggleRef={conversationToggleRef}
+        conversationHistoryOpen={historyOpen}
+        conversationTitle={conversationTitle}
         executionToggleRef={executionToggleRef}
-        onToggleConversations={() => workspaceMode === "narrow" ? openDrawer("conversations") : setHistoryCollapsed(value => !value)}
+        onToggleConversations={() => historyOpen ? closeHistory() : workspaceMode === "narrow" ? openDrawer("conversations") : setHistoryCollapsed(false)}
         onToggleExecution={handleToggleExecution}
         onVoiceAnchorChange={onVoiceAnchorChange}
         conversationRefreshRevision={
@@ -335,7 +359,7 @@ export default function ChatPage() {
         initialSuggestedText={initialSuggestedText}
         renderExecution={(controller) => {
           if (workspaceMode === "full") {
-            return executionCollapsed ? null : <div id="chat-execution-panel" className="execution-region min-h-0 flex flex-col border-l border-[var(--border)]">
+            return executionCollapsed ? null : <div id="chat-execution-panel" className="execution-region col-start-3 min-h-0 flex flex-col border-l border-[var(--border)]">
               {activityMode !== "chat" && gitOpen ? <GitNodeManager visible/> : <ExecutionSidebar {...controller} onToggleCollapse={() => setExecutionCollapsed(true)}/>}
             </div>;
           }

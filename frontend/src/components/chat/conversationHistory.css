@@ -1,12 +1,3 @@
-.history-source-tabs {display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--surface-muted);}
-.history-source-tabs>button {display:flex;align-items:center;justify-content:center;flex:1;gap:5px;padding:7px 4px;border-radius:7px;font-size:12px;color:var(--text-secondary);}
-.history-source-tabs>button[aria-selected="true"] {background:var(--surface-solid);color:var(--accent-soft-fg);box-shadow:var(--shadow-card);}
-.history-source-tabs small {font-size:12px;opacity:.7;}
-.history-row-title {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.history-row-source {display:block;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-secondary);}
-.history-branch-button {display:inline-flex;align-items:center;gap:3px;flex-shrink:0;padding:5px 4px;color:var(--accent-soft-fg);border-radius:6px;font-size:12px;}
-.history-branch-button:hover {background:var(--accent-soft);}
-.history-branch-button:focus-visible {outline:2px solid var(--accent-primary);}
 .branch-dialog-intro {display:flex;align-items:center;gap:12px;margin-bottom:20px;}
 .branch-dialog-mark {display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:var(--accent-soft);color:var(--accent-soft-fg);}
 .branch-dialog-intro h4 {font-size:16px;font-weight:600;overflow-wrap:anywhere;}

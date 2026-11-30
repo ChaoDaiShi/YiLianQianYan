@@ -1,239 +1,315 @@
-import { useEffect, useMemo, useState } from "react";
-import { GitBranch, MessageSquare, Monitor, Plus, Radio, Search, Trash2, X } from "lucide-react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ChevronRight, Ellipsis, GitBranch, MessageSquare, Monitor, PanelLeftClose, Pencil, Plus, Radio, Search, Trash2, X } from "lucide-react";
 import { buildHistoryEntries, originDescription } from "./conversationHistoryModel";
-import "./conversationHistory.css";
-import { deleteConversation } from "../../api/client";
+import "./conversationSidebar.css";
+import { deleteConversation, renameConversation } from "../../api/conversations";
 import type { ConversationSummary } from "../../types";
-import { Button, ConfirmDialog, EmptyState } from "../ui";
+import { Button, ConfirmDialog, EmptyState, Input, Modal, Tabs } from "../ui";
+import { placeFloatingPanel } from "../ui/floatingPanelPosition";
 import { notifyConversationHistoryChanged } from "./conversationHistoryEvents";
 import { deriveTaskDisplayTitle, looksLikeCommand } from "./taskTitle";
 import type { ConversationFamily } from "../../features/connectors/messages/messageForest";
+import type { HistorySource, useConversationSidebarState } from "./useConversationSidebarState";
 
 interface Props {
   activeId: string | null;
+  visible: boolean;
   onSelect: (id: string) => void;
   onNew: () => void;
-  onClose?: () => void;
-  families?: ConversationFamily[];
-  onShowBranches?: (id:string)=>void;
+  onClose: () => void;
+  closeOnSelect?: boolean;
+  families: ConversationFamily[];
+  onShowBranches: (id: string) => void;
   conversations: ConversationSummary[];
   historyError: string;
   historyLoading: boolean;
+  history: ReturnType<typeof useConversationSidebarState>;
+}
+
+const groupLabels = { today: "今天", recent: "近7天", earlier: "更早", undated: "其他" };
+
+function groupByDate(entries: ConversationSummary[]) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const startOfToday = start.getTime();
+  start.setDate(start.getDate() - 6);
+  const sevenDaysAgo = start.getTime();
+  const groups: Record<keyof typeof groupLabels, ConversationSummary[]> = { today: [], recent: [], earlier: [], undated: [] };
+  for (const row of entries) {
+    const timestamp = row.updated_at || row.created_at;
+    const ms = timestamp < 1e11 ? timestamp * 1000 : timestamp;
+    const group = !Number.isFinite(ms) || ms <= 0 ? "undated"
+      : ms >= startOfToday ? "today" : ms >= sevenDaysAgo ? "recent" : "earlier";
+    groups[group].push(row);
+  }
+  return (Object.keys(groupLabels) as (keyof typeof groupLabels)[]).map(key => ({
+    key, label: groupLabels[key], rows: groups[key],
+  }));
 }
 
 export default function ConversationSidebar({
-  activeId,
-  onSelect,
-  onNew,
-  onClose,
-  families = [],
-  onShowBranches,
-  conversations,
-  historyError,
-  historyLoading,
+  activeId, visible, onSelect, onNew, onClose, closeOnSelect, families, onShowBranches,
+  conversations, historyError, historyLoading, history,
 }: Props) {
-  const [query, setQuery] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<ConversationSummary | null>(null);
+  const { source, setSource, query, updateQuery, collapsedGroups, toggleGroup, scrollPositions } = history;
+  const uiId = useId();
+  const panelId = uiId + "-panel";
+  const menuId = uiId + "-menu";
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const [menuTarget, setMenuTarget] = useState<ConversationSummary | null>(null);
+  const [operation, setOperation] = useState<{ type: "rename" | "delete"; row: ConversationSummary } | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [operationError, setOperationError] = useState("");
   const [deleteError, setDeleteError] = useState("");
-  const [source,setSource]=useState<"desktop"|"channel">("desktop");
-  const activeSource=conversations.find(conversation=>conversation.id===activeId)?.origin?.kind;
-  useEffect(()=>{if(activeSource)setSource(activeSource);},[activeId,activeSource]);
+  const entries = useMemo(() => buildHistoryEntries(conversations, families, query), [conversations, families, query]);
+  const desktop = entries.filter(row => row.origin?.kind !== "channel");
+  const channel = entries.filter(row => row.origin?.kind === "channel");
+  const groups = groupByDate(source === "desktop" ? desktop : channel);
+  const familyById = new Map(families.map(family => [family.id, family]));
+  const tabId = (kind: HistorySource) => uiId + "-" + kind;
 
-  const entries=useMemo(()=>buildHistoryEntries(conversations,families,query),[conversations,families,query]);
-  const filtered=useMemo(()=>entries.filter(entry=>(entry.origin?.kind||"desktop")===source),[entries,source]);
+  useLayoutEffect(() => {
+    if (visible && listRef.current && !historyLoading) listRef.current.scrollTop = scrollPositions.current[source];
+  }, [source, query, visible, historyLoading, scrollPositions]);
 
-  const selectConversation = (id: string) => {
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const button = opener.current;
+    if (!visible && menuTarget) setMenuTarget(null);
+    if (!menuTarget || !menu || !button || !visible) return;
+
+    function position() {
+      if (!menu || !button || !listRef.current) return;
+      const anchor = button.getBoundingClientRect();
+      const list = listRef.current.getBoundingClientRect();
+      if (anchor.bottom <= list.top || anchor.top >= list.bottom) {
+        setMenuTarget(null);
+        return;
+      }
+      const { left, top } = placeFloatingPanel(anchor, {
+        width: menu.offsetWidth, height: menu.offsetHeight,
+      }, { width: window.innerWidth, height: window.innerHeight });
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    }
+    function sync() {
+      if (!menu?.matches(":popover-open")) setMenuTarget(null);
+    }
+    menu.addEventListener("toggle", sync);
+    menu.showPopover();
+    position();
+    menu.querySelector("button")?.focus({ preventScroll: true });
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      menu.removeEventListener("toggle", sync);
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      if (menu.matches(":popover-open")) menu.hidePopover();
+    };
+  }, [menuTarget, visible]);
+
+  function closeMenu(restoreFocus = false) {
+    if (restoreFocus) opener.current?.focus({ preventScroll: true });
+    setMenuTarget(null);
+  }
+
+  function openOperation(type: "rename" | "delete", row: ConversationSummary) {
+    closeMenu(true);
+    setOperationError("");
+    setDeleteError("");
+    setTitleDraft(row.title ?? "");
+    setOperation({ type, row });
+  }
+
+  function selectConversation(id: string) {
     onSelect(id);
-    onClose?.();
-  };
+    if (closeOnSelect) onClose();
+  }
 
-  const createNew = () => {
+  function createNew() {
     onNew();
-    onClose?.();
-  };
+    if (closeOnSelect) onClose();
+  }
 
-  const removeConversation = async (conversation: ConversationSummary) => {
+  async function saveTitle(event: FormEvent) {
+    event.preventDefault();
+    if (operation?.type !== "rename" || saving || !titleDraft.trim() || titleDraft.trim() === operation.row.title) return;
+    setSaving(true);
+    setOperationError("");
     try {
-      await deleteConversation(conversation.id);
-      setDeleteTarget(null); setDeleteError("");
+      await renameConversation(operation.row.id, titleDraft.trim());
       notifyConversationHistoryChanged();
-      if (activeId === conversation.id) createNew();
+      setOperation(null);
     } catch (error) {
-      setDeleteTarget(null);
+      setOperationError(error instanceof Error ? error.message : "重命名失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeConversation(row: ConversationSummary) {
+    try {
+      await deleteConversation(row.id);
+      setOperation(null);
+      notifyConversationHistoryChanged();
+      if (activeId === row.id) createNew();
+    } catch (error) {
+      setOperation(null);
       setDeleteError(error instanceof Error ? error.message : "删除对话失败");
     }
-  };
+  }
 
-  const grouped = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate()
-    ).getTime();
-    const sevenDaysAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
-
-    const today: ConversationSummary[] = [];
-    const last7Days: ConversationSummary[] = [];
-    const earlier: ConversationSummary[] = [];
-    const ungrouped: ConversationSummary[] = [];
-
-    for (const conversation of filtered) {
-      const rawTime = conversation.updated_at || conversation.created_at;
-      if (!rawTime || typeof rawTime !== "number" || isNaN(rawTime) || rawTime <= 0) {
-        ungrouped.push(conversation);
-        continue;
-      }
-      const timeMs = rawTime < 1e11 ? rawTime * 1000 : rawTime;
-      if (timeMs >= startOfToday) {
-        today.push(conversation);
-      } else if (timeMs >= sevenDaysAgo) {
-        last7Days.push(conversation);
-      } else {
-        earlier.push(conversation);
-      }
-    }
-
-    return { today, last7Days, earlier, ungrouped };
-  }, [filtered]);
-
-  const renderRow = (conversation: ConversationSummary) => {
-    const family = families.find(item => item.id === conversation.id);
-    const active = activeId === conversation.id || !!activeId && !!family?.conversationIds.includes(activeId);
-    const displayTitle = deriveTaskDisplayTitle(conversation.title);
-    const isCommand = looksLikeCommand(conversation.title ?? "");
+  function renderRow(row: ConversationSummary) {
+    const family = familyById.get(row.id);
+    const active = activeId === row.id || !!activeId && !!family?.conversationIds.includes(activeId);
+    const displayTitle = deriveTaskDisplayTitle(row.title);
+    const pathCount = family?.conversationIds.length ?? 0;
     return (
-      <div
-        key={conversation.id}
-        className={`conversation-row ${active ? "conversation-row-active" : ""} group relative flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm transition-colors ${
-          active
-            ? "border-[var(--accent)]/30 bg-[var(--accent)]/10 text-[var(--text)]"
-            : "border-transparent text-[var(--text-muted)] hover:bg-[var(--panel-hover)] hover:text-[var(--text)]"
-        }`}
-      >
-        {active && (
-          <span className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-[var(--accent)]" />
-        )}
-        <button
-          type="button"
-          onClick={() => selectConversation(active && activeId ? activeId : conversation.id)}
-          className="min-w-0 flex-1 truncate whitespace-nowrap text-left"
-          title={
-            isCommand
-              ? `命令：${conversation.title}`
-              : conversation.title || "新任务"
-          }
-        >
-          <span className="history-row-title">{displayTitle}</span>
-          {conversation.origin?.kind==="channel"&&<span className="history-row-source" title={conversation.origin.channel_name}>{originDescription(conversation.origin)}</span>}
+      <div key={row.id} className={`conversation-row${active ? " conversation-row-active" : ""}`}>
+        <button type="button" className="history-row-primary" aria-current={active ? "true" : undefined}
+          title={looksLikeCommand(row.title ?? "") ? `命令：${row.title}` : row.title || "新任务"}
+          onClick={() => selectConversation(active && activeId ? activeId : row.id)}>
+          <span className="history-row-title" key={displayTitle}>{displayTitle}</span>
+          {row.origin?.kind === "channel" && <span className="history-row-source" title={row.origin.channel_name}>
+            {originDescription(row.origin)}
+          </span>}
         </button>
-        {family&&<button type="button" className="history-branch-button" aria-label={`查看${displayTitle}的${family.conversationIds.length}条对话路径`} title={`${family.conversationIds.length} 条路径 · 管理或新建分支`} onClick={()=>onShowBranches?.(family.id)}><GitBranch size={15}/><span>{family.conversationIds.length}</span></button>}
-        <button
-          type="button"
-          onClick={() => { setDeleteError(""); setDeleteTarget(conversation); }}
-          className="conversation-row-action rounded p-1 text-[var(--text-faint)] opacity-0 transition-opacity hover:bg-[var(--danger)]/10 hover:text-[var(--danger)] focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-          title={family && family.conversationIds.length > 1 ? "删除主线，保留其他分支" : "删除对话"}
-          aria-label={family && family.conversationIds.length > 1 ? `删除${displayTitle}的主线` : `删除${displayTitle}`}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="history-row-tools">
+          {family && <button type="button" className="history-branch-button" data-single={pathCount === 1}
+            aria-label={`查看${displayTitle}的${pathCount}条对话路径`} title={`${pathCount} 条对话路径`}
+            onClick={() => onShowBranches(family.id)}>
+            <GitBranch size={13} aria-hidden="true" />
+            <span aria-hidden="true">{pathCount > 99 ? "99+" : pathCount > 1 ? pathCount : ""}</span>
+          </button>}
+          <button type="button" className="conversation-row-action"
+            aria-label={`${displayTitle}的更多操作`} title="更多操作"
+            aria-haspopup="menu" aria-expanded={menuTarget?.id === row.id}
+            aria-controls={menuTarget?.id === row.id ? menuId : undefined}
+            onClick={event => {
+              opener.current = event.currentTarget;
+              setMenuTarget(menuTarget?.id === row.id ? null : row);
+            }}>
+            <Ellipsis size={17} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     );
-  };
+  }
 
-  const hasGroups =
-    grouped.today.length > 0 ||
-    grouped.last7Days.length > 0 ||
-    grouped.earlier.length > 0;
-
+  const deleteTarget = operation?.type === "delete" ? operation.row : undefined;
+  const hasRows = (source === "desktop" ? desktop : channel).length > 0;
   return (
-    <aside className="glass-rail conversation-sidebar flex h-full min-h-0 min-w-0 flex-col bg-[var(--panel)]">
-      <div className="conversation-sidebar-header flex h-14 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
-        <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
+    <aside aria-label="任务列表" className="glass-rail conversation-sidebar flex h-full min-h-0 min-w-0 flex-col bg-[var(--panel)]">
+      <div className="conversation-sidebar-header flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
+        <MessageSquare className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
         <h2 className="text-sm font-semibold">任务</h2>
         <span className="conversation-sidebar-motif" aria-hidden="true" />
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="ml-auto rounded-md p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--panel-hover)] hover:text-[var(--text)]"
-            aria-label="关闭任务列表"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
+        <button type="button" className="history-close-button" onClick={onClose} aria-label="关闭任务列表" title="收起任务列表">
+          <PanelLeftClose size={16} aria-hidden="true" />
+        </button>
       </div>
-
       <div className="conversation-sidebar-actions space-y-2 border-b border-[var(--border)] p-3">
-        <Button
-          type="button"
-          onClick={createNew}
-          variant="secondary"
-          className="conversation-create-button h-10 w-full"
-          size="md"
-        >
-          <Plus className="h-4 w-4" />
-          新建任务
+        <Button type="button" onClick={createNew} variant="secondary" className="conversation-create-button h-9 w-full" size="md">
+          <Plus className="h-4 w-4" aria-hidden="true" />新建任务
         </Button>
-        <div className="history-source-tabs" role="tablist" aria-label="会话来源">
-          <button type="button" role="tab" aria-selected={source==="desktop"} onClick={()=>setSource("desktop")}><Monitor size={13}/><span>桌面</span><small>{entries.filter(x=>x.origin?.kind!=="channel").length}</small></button>
-          <button type="button" role="tab" aria-selected={source==="channel"} onClick={()=>setSource("channel")}><Radio size={13}/><span>渠道</span><small>{entries.filter(x=>x.origin?.kind==="channel").length}</small></button>
+        <div className="history-sources">
+          <Tabs className="history-source-tabs" variant="segment" size="sm" aria-label="会话来源"
+            activeId={tabId(source)}
+            onChange={id => { closeMenu(); setSource(id === tabId("channel") ? "channel" : "desktop"); }}
+            tabs={[
+              { id: tabId("desktop"), label: "桌面", icon: Monitor, badge: <small title={String(desktop.length)}>{desktop.length > 999 ? "999+" : desktop.length}</small>, panelId },
+              { id: tabId("channel"), label: "渠道", icon: Radio, badge: <small title={String(channel.length)}>{channel.length > 999 ? "999+" : channel.length}</small>, panelId },
+            ]} />
         </div>
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-faint)]" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索任务"
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] py-2 pl-9 pr-3 text-xs text-[var(--text)] placeholder:text-[var(--text-faint)]"
-          />
-        </label>
+        <div className="history-search">
+          <Search size={15} className="history-search-icon" aria-hidden="true" />
+          <input ref={searchRef} type="search" aria-label="搜索任务" value={query}
+            onChange={event => updateQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === "Escape" && query) {
+                event.preventDefault();
+                event.stopPropagation();
+                updateQuery("");
+              }
+            }}
+            placeholder="搜索任务" />
+          <button type="button" className="history-search-clear" aria-label="清除搜索" hidden={!query}
+            onClick={() => { updateQuery(""); searchRef.current?.focus(); }}>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
       </div>
-
-      <div className="conversation-list scrollbar-thin min-h-0 flex-1 overflow-y-auto p-2">
-        {deleteError && <p role="alert">{deleteError}</p>}
-        {historyError && <p role="alert">读取对话历史失败：{historyError}</p>}
-        {historyLoading ? <p role="status">正在读取对话历史…</p> : filtered.length === 0 && !historyError ? (
-          <EmptyState
-            title={query ? "没有匹配的对话" : source==="channel"?"暂无渠道对话":"暂无桌面对话"}
-            description={query ? "尝试更换搜索词或来源" : source==="channel"?"QQ、微信和飞书消息会记录在这里":"从上方新建一个任务"}
-            className="py-10"
-          />
-        ) : !hasGroups ? (
-          <div className="space-y-1">
-            {filtered.map(renderRow)}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {grouped.today.length > 0 && (
-              <section aria-label="今天">
-                <h3 className="conversation-group-header">今天</h3>
-                <div className="space-y-1">{grouped.today.map(renderRow)}</div>
-              </section>
-            )}
-            {grouped.last7Days.length > 0 && (
-              <section aria-label="近7天">
-                <h3 className="conversation-group-header">近7天</h3>
-                <div className="space-y-1">{grouped.last7Days.map(renderRow)}</div>
-              </section>
-            )}
-            {grouped.earlier.length > 0 && (
-              <section aria-label="更早">
-                <h3 className="conversation-group-header">更早</h3>
-                <div className="space-y-1">{grouped.earlier.map(renderRow)}</div>
-              </section>
-            )}
-            {grouped.ungrouped.length > 0 && (
-              <section aria-label="其他任务">
-                <h3 className="conversation-group-header">其他</h3>
-                <div className="space-y-1">{grouped.ungrouped.map(renderRow)}</div>
-              </section>
-            )}
-          </div>
-        )}
+      <div ref={listRef} id={panelId} role="tabpanel" aria-labelledby={`tab-${tabId(source)}`}
+        aria-busy={historyLoading} className="conversation-list scrollbar-thin min-h-0 flex-1 overflow-y-auto"
+        onScroll={event => { if (visible) scrollPositions.current[source] = event.currentTarget.scrollTop; }}>
+        {deleteError && <p className="history-status" role="alert">{deleteError}</p>}
+        {historyError && <p className="history-status" role="alert">读取对话历史失败：{historyError}</p>}
+        <div key={source} className="history-source-content">
+          {historyLoading ? <p className="history-status" role="status">正在读取对话历史…</p>
+            : !hasRows && !historyError ? <EmptyState
+              title={query ? "没有匹配的对话" : source === "channel" ? "暂无渠道对话" : "暂无桌面对话"}
+              description={query ? "尝试更换搜索词或来源" : source === "channel" ? "QQ、微信和飞书消息会记录在这里" : "从上方新建一个任务"}
+              className="py-8" />
+            : groups.map(({ key, label, rows }) => {
+              if (!rows.length) return null;
+              const groupKey = source + "-" + key;
+              const expanded = !!query.trim() || !collapsedGroups.has(groupKey);
+              const groupId = uiId + "-" + groupKey;
+              return <section key={key} className="history-group" aria-label={label}>
+                <h3 className="conversation-group-header">
+                  <button type="button" aria-expanded={expanded} aria-controls={groupId}
+                    disabled={!!query.trim()} onClick={() => toggleGroup(groupKey)}>
+                    <ChevronRight size={13} aria-hidden="true" /><span>{label}</span><small>{rows.length}</small>
+                  </button>
+                </h3>
+                <div id={groupId} className="history-group-content" data-expanded={expanded}
+                  aria-hidden={!expanded} ref={element => { if (element) element.inert = !expanded; }}>
+                  <div>{rows.map(renderRow)}</div>
+                </div>
+              </section>;
+            })}
+        </div>
       </div>
-      <ConfirmDialog open={!!deleteTarget} title="删除对话" tone="danger" confirmLabel="删除对话" description={deleteTarget && families.find(family => family.id === deleteTarget.id && family.conversationIds.length > 1) ? `将删除“${deriveTaskDisplayTitle(deleteTarget.title)}”这条主线、其消息及其并行运行，其他分支会保留。` : `将删除“${deriveTaskDisplayTitle(deleteTarget?.title)}”这条对话、其消息及其并行运行。`} onConfirm={() => deleteTarget ? removeConversation(deleteTarget) : undefined} onCancel={() => setDeleteTarget(null)}>
+      {menuTarget && visible && <div ref={menuRef} id={menuId} {...{ popover: "auto" }} role="menu"
+        aria-label="对话操作" className="history-row-menu"
+        onKeyDown={event => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            closeMenu(true);
+          }
+          if (event.key === "Tab") closeMenu(true);
+          if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+            event.preventDefault();
+            const items = [...event.currentTarget.querySelectorAll("button")];
+            const index = items.indexOf(document.activeElement as HTMLButtonElement);
+            items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + 1) % items.length]?.focus();
+          }
+        }}>
+        <button type="button" role="menuitem" onClick={() => openOperation("rename", menuTarget)}><Pencil size={14} />重命名</button>
+        <button type="button" role="menuitem" onClick={() => openOperation("delete", menuTarget)}><Trash2 size={14} />删除对话</button>
+      </div>}
+      {operation?.type === "rename" && <Modal open title="重命名对话" size="sm" closeDisabled={saving} returnFocusRef={opener}
+        onClose={() => setOperation(null)}>
+        <form className="space-y-4" onSubmit={saveTitle}>
+          <Input label="对话名称" value={titleDraft} onChange={event => setTitleDraft(event.target.value)} autoFocus disabled={saving} />
+          {operationError && <p className="history-status" role="alert">{operationError}</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => setOperation(null)}>取消</Button>
+            <Button type="submit" loading={saving} disabled={!titleDraft.trim() || titleDraft.trim() === operation.row.title}>保存</Button>
+          </div>
+        </form>
+      </Modal>}
+      <ConfirmDialog open={!!deleteTarget} title="删除对话" tone="danger" confirmLabel="删除对话"
+        description={deleteTarget && (familyById.get(deleteTarget.id)?.conversationIds.length ?? 0) > 1
+          ? `将删除“${deriveTaskDisplayTitle(deleteTarget.title)}”这条主线、其消息及其并行运行，其他分支会保留。`
+          : `将删除“${deriveTaskDisplayTitle(deleteTarget?.title)}”这条对话、其消息及其并行运行。`}
+        onConfirm={() => deleteTarget ? removeConversation(deleteTarget) : undefined} onCancel={() => setOperation(null)}>
         <p className="text-sm text-[var(--text-secondary)]">已保存的记忆和底层记忆记录会保留，并显示对话来源已移除。可在记忆页单独清除。</p>
       </ConfirmDialog>
     </aside>

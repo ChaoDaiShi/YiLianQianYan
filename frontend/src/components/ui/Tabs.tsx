@@ -1,4 +1,5 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import "./surfaceMotion.css";
 import { cn } from "./cn";
 
 export interface TabItem {
@@ -30,6 +31,28 @@ export default function Tabs({
   "aria-label": ariaLabel,
 }: TabsProps) {
   const tabListRef = useRef<HTMLDivElement>(null);
+  const tabIds = tabs.map(tab => tab.id).join(" ");
+
+  function placeIndicator() {
+    const list = tabListRef.current;
+    const selected = list?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    if (!list || !selected?.offsetWidth) return;
+    list.style.setProperty("--tab-x", `${selected.offsetLeft}px`);
+    list.style.setProperty("--tab-y", `${selected.offsetTop + (variant === "underline" ? selected.offsetHeight - 2 : 0)}px`);
+    list.style.setProperty("--tab-width", `${selected.offsetWidth}px`);
+    list.style.setProperty("--tab-height", `${selected.offsetHeight}px`);
+    list.dataset.indicatorReady = "";
+  }
+
+  useLayoutEffect(placeIndicator, [activeId, variant]);
+  useLayoutEffect(() => {
+    const list = tabListRef.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(placeIndicator);
+    observer.observe(list);
+    list.querySelectorAll('[role="tab"]').forEach(tab => observer.observe(tab));
+    return () => observer.disconnect();
+  }, [tabIds, variant]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     const enabledTabs = tabs.filter((t) => !t.disabled);
@@ -68,10 +91,11 @@ export default function Tabs({
         role="tablist"
         aria-label={ariaLabel}
         className={cn(
-          "inline-flex items-center rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-0.5",
+"ui-tabs ui-tabs-segment inline-flex items-center rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-0.5",
           className
         )}
       >
+        <span className="ui-tabs-indicator" aria-hidden="true" />
         {tabs.map((tab) => {
           const isActive = tab.id === activeId;
           const Icon = tab.icon;
@@ -99,7 +123,7 @@ export default function Tabs({
               {Icon && <Icon className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} />}
               <span>{tab.label}</span>
               {tab.badge && (
-                <span className="ml-1 inline-flex items-center">{tab.badge}</span>
+                <span className="ui-tab-count ml-1 inline-flex items-center">{tab.badge}</span>
               )}
             </button>
           );
@@ -115,10 +139,11 @@ export default function Tabs({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "flex items-center gap-4 border-b border-[var(--border-soft)]",
+"ui-tabs ui-tabs-underline flex items-center gap-4 border-b border-[var(--border-soft)]",
         className
       )}
     >
+      <span className="ui-tabs-indicator" aria-hidden="true" />
       {tabs.map((tab) => {
         const isActive = tab.id === activeId;
         const Icon = tab.icon;
@@ -139,22 +164,16 @@ export default function Tabs({
               "group relative inline-flex items-center gap-2 font-medium transition-colors duration-[var(--motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-outline)] disabled:pointer-events-none disabled:opacity-50",
               size === "sm" ? "pb-2 text-xs" : "pb-3 text-sm",
               isActive
-                ? "text-[var(--accent-primary)] font-semibold"
+                ? "text-[var(--accent-primary)]"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             )}
           >
             {Icon && <Icon className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} />}
             <span>{tab.label}</span>
             {tab.badge && (
-              <span className="inline-flex items-center">{tab.badge}</span>
+              <span className="ui-tab-count inline-flex items-center">{tab.badge}</span>
             )}
-            {/* Active underline indicator */}
-            {isActive && (
-              <span
-                className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[var(--accent-primary)]"
-                aria-hidden="true"
-              />
-            )}
+
           </button>
         );
       })}

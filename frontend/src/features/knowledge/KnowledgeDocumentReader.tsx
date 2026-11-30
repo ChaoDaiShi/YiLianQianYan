@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, FileText, Layers3 } from "lucide-react";
 import { listKnowledgeChunks, type KnowledgeChunk, type KnowledgeDetail, type KnowledgeSourceAnchor } from "../../api/knowledge";
 import { Button, EmptyState, ErrorState, Input, Tabs } from "../../components/ui";
+import { useContentTransition } from "../../components/ui/surfaceMotion";
 import { resolveKnowledgeAnchor } from "./knowledgeAnchor";
 
 export default function KnowledgeDocumentReader({ detail, anchor }: { detail: KnowledgeDetail; anchor?: KnowledgeSourceAnchor | null }) {
   const [view, setView] = useState("document");
+  const readingPane = useContentTransition<HTMLDivElement>(view);
   const [chunkAnchor, setChunkAnchor] = useState<KnowledgeSourceAnchor | null>(null);
   const [query, setQuery] = useState("");
   const [openChunk, setOpenChunk] = useState<string | null>(null);
@@ -46,6 +48,7 @@ export default function KnowledgeDocumentReader({ detail, anchor }: { detail: Kn
       ]} />
       <span className="knowledge-library-hint">{detail.document.char_count.toLocaleString()} 字符 · {detail.document.chunk_count} 个切片</span>
     </div>
+    <div ref={readingPane}>
     {view === "document" ? <>
       {detail.memberships.map(membership => <p className="knowledge-document-folders" key={`${membership.collection_id}:${membership.relative_path}`}>{membership.collection_name} · {membership.relative_path}</p>)}
       {currentAnchor && <p className="knowledge-library-hint" role="status">
@@ -78,5 +81,6 @@ export default function KnowledgeDocumentReader({ detail, anchor }: { detail: Kn
         <Button variant="secondary" size="sm" disabled={loading || next === null} onClick={() => { if (next !== null) { setOffsets(current => [...current, next]); setOpenChunk(null); } }}>下一页</Button>
       </div>}
     </section>}
+    </div>
   </div>;
 }

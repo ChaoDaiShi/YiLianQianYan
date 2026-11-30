@@ -11,6 +11,7 @@ import {
   type Workspace,
 } from "../api/client";
 import TaskDetailPanel from "../components/tasks/TaskDetailPanel";
+import { closeDetailsOnEscape, useContentTransition } from "../components/ui/surfaceMotion";
 import PageShell from "../components/layout/PageShell";
 import { WORKSPACE_PROJECT_STAGES, type WorkspaceProject } from "../api/workspaces";
 import {
@@ -61,6 +62,7 @@ export default function WorkspaceDetailPage() {
   const [taskError, setTaskError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [tab, setTab] = useState<"files" | "pages" | "tasks" | "artifacts">("files");
+  const workspacePanel = useContentTransition<HTMLDivElement>(tab);
   const [taskView, setTaskView] = useState("goals");
   const [showGit, setShowGit] = useState(false);
   const [showServiceSettings, setShowServiceSettings] = useState(false);
@@ -215,7 +217,7 @@ export default function WorkspaceDetailPage() {
       className="page-canvas ui-opt-workspaces workspace-preview-page"
       actions={<div className="workspace-detail-actions">
         <Button type="button" onClick={() => void startConversation()} disabled={!workspace || workspace.status === "archived"} loading={starting}><Send size={16} />开始对话</Button>
-        <details className="workspace-row-menu workspace-detail-menu"><summary aria-label="工作空间操作"><MoreHorizontal size={19} /></summary><div>
+        <details className="workspace-row-menu workspace-detail-menu ui-detail-menu" onKeyDown={closeDetailsOnEscape}><summary aria-label="工作空间操作"><MoreHorizontal size={19} /></summary><div>
           <button type="button" onClick={handleOpenEdit} disabled={!workspace}><Edit3 size={14} />编辑空间</button>
           {workspace?.status === "active" && <button type="button" onClick={() => setShowServiceSettings(true)}><SlidersHorizontal size={14} />工作空间模型覆盖</button>}
           {workspace?.status !== "archived" && <button type="button" onClick={() => setShowDeleteConfirm(true)} disabled={!workspace}><Trash2 size={14} />归档空间</button>}
@@ -224,7 +226,7 @@ export default function WorkspaceDetailPage() {
     >
       {error ? <div className="p-4"><ErrorState title="工作空间暂时无法加载" description={error} onRetry={() => void reload()} /></div> : !workspace ? <div className="p-5" role="status">正在读取工作空间…</div> : <>
         {workspace.project && (workspace.project.stage || workspace.project.frontend || workspace.project.backend) && (
-          <details className="workspace-project-summary">
+          <details className="workspace-project-summary ui-disclosure">
             <summary>项目进度 {workspace.project.stage && <span>{WORKSPACE_PROJECT_STAGES[workspace.project.stage]}</span>}</summary>
             <dl>
               {workspace.project.frontend && <div><dt>前端</dt><dd>{workspace.project.frontend}</dd></div>}
@@ -237,12 +239,12 @@ export default function WorkspaceDetailPage() {
           else { setTab(section); setSearchParams(current => { const next = new URLSearchParams(current); next.set("tab", section); return next; }, { replace: true }); }
         }} />
         {startError && <div className="px-4 pt-3"><ErrorState title="对话未能开始" description={startError} /></div>}
-        <div className="workspace-active-panel" id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <div ref={workspacePanel} className="workspace-active-panel" id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {tab === "files" && <WorkspaceFilesPanel key={`${id}:${workspace.root_path}`} workspaceId={id} rootPath={workspace.root_path} readOnly={workspace.status === "archived"} onEdit={handleOpenEdit} onShowChanges={() => setShowGit(true)} />}
           {tab === "pages" && <WorkspacePagesPanel key={id} workspace={workspace} onTaskCreated={() => void reload()} renderResource={file => <ResourceCard file={file} />} />}
           {tab === "artifacts" && <div className="workspace-results-scroll scrollbar-thin"><WorkspaceArtifacts workspaceId={id} includeStudy /></div>}
           {tab === "tasks" && <>
-            <div className="workspace-tasks-toolbar"><Tabs tabs={[{ id: "goals", label: "目标任务" }, { id: "records", label: "任务记录" }]} activeId={taskView} onChange={setTaskView} aria-label="工作空间任务类型" />{taskView === "records" && <Button size="sm" onClick={() => { setCreateError(null); setShowCreate(true); }} disabled={workspace.status === "archived"}><Plus size={15} />新建任务</Button>}</div>
+            <div className="workspace-tasks-toolbar"><Tabs tabs={[{ id: "goals", label: "目标任务" }, { id: "records", label: "任务记录" }]} activeId={taskView} onChange={setTaskView} aria-label="工作空间任务类型" /><Button size="sm" className={taskView === "records" ? undefined : "invisible"} onClick={() => { setCreateError(null); setShowCreate(true); }} disabled={taskView !== "records" || workspace.status === "archived"}><Plus size={15} />新建任务</Button></div>
             {taskView === "goals" ? <WorkspaceGoalTasks key={`${id}:${searchParams.get("graph") ?? ""}`} workspaceId={id} initialGraphId={searchParams.get("graph") ?? ""} onSelectGraph={graphId => setSearchParams(current => { const next = new URLSearchParams(current); next.set("tab", "tasks"); next.set("graph", graphId); return next; }, { replace: true })} /> : (
               <Panel padding={false} className="workspace-task-list-panel">
                 <div className="workspace-task-list scrollbar-thin" role="region" aria-label="工作空间任务列表">

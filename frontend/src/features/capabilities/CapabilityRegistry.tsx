@@ -1,3 +1,4 @@
+import { useContentTransition } from "../../components/ui/surfaceMotion";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Boxes, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -30,6 +31,7 @@ export function CapabilityRegistryContent({ initialKind = "all" }: { initialKind
   const [status, setStatus] = useState<CapabilityRuntimeStatus | "all">("all");
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"list" | "card">("list");
+  const capabilityResults = useContentTransition<HTMLDivElement>(viewMode);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<CapabilityDescriptor | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -241,7 +243,7 @@ export function CapabilityRegistryContent({ initialKind = "all" }: { initialKind
               </div>
             </div>
 
-            <div className="capability-list-scroll scrollbar-thin">
+            <div ref={capabilityResults} className="capability-list-scroll scrollbar-thin">
               {capabilities === null ? (
                 <div className="capability-skeleton-stack" aria-label="正在加载能力">
                   <Skeleton className="h-20 w-full" />

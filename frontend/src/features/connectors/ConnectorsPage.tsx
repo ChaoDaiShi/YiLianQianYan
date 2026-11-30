@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { LayoutList, Plus } from "lucide-react";
 import { Button, ErrorState, Input, Modal } from "../../components/ui";
+import { useContentTransition } from "../../components/ui/surfaceMotion";
 import PageShell from "../../components/layout/PageShell";
 import { createConnectorCanvas, listConnectorCanvases, type ConnectorCanvas as CanvasRecord } from "../../api/connectors";
 import { listAgents, type AgentDefinition } from "../../api/tasks";
@@ -15,6 +16,7 @@ export default function ConnectorsPage() {
   const [canvases, setCanvases] = useState<CanvasRecord[]>([]);
   const [agents, setAgents] = useState<AgentDefinition[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const canvasSurface = useContentTransition<HTMLDivElement>(activeId ?? "history");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -81,7 +83,7 @@ export default function ConnectorsPage() {
   return <PageShell variant="workspace" contentClassName="p-0 min-h-0 overflow-hidden">
     <div className="flex h-full min-h-0 flex-col">
       {error && <div className="shrink-0 px-5 py-2"><ErrorState title="画布操作未完成" description={error} /></div>}
-      <div className="relative flex-1 min-h-0">{activeCanvas ? <MessageBranchWorkspace key={activeCanvas.id} canvasId={activeCanvas.id} agentId={activeCanvas.agent_id} canvasActions={canvasActions} /> : <ConversationCanvas initialConversationId={params.get("conversation")} canvasActions={canvasActions} />}</div>
+      <div ref={canvasSurface} className="relative flex-1 min-h-0">{activeCanvas ? <MessageBranchWorkspace key={activeCanvas.id} canvasId={activeCanvas.id} agentId={activeCanvas.agent_id} canvasActions={canvasActions} /> : <ConversationCanvas initialConversationId={params.get("conversation")} canvasActions={canvasActions} />}</div>
     </div>
     <Modal open={newOpen} onClose={() => setNewOpen(false)} title="新建画布" footer={<Button disabled={busy || !name.trim() || !agentId} onClick={() => void createCanvas()}>创建画布</Button>}>
       <div className="space-y-4"><Input label="画布名称" value={name} onChange={event => setName(event.target.value)} />

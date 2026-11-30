@@ -1,3 +1,4 @@
+import { useContentTransition } from "../../components/ui/surfaceMotion";
 import type { CapabilityDescriptor } from "../../api/capabilities";
 import CapabilityPicker from "./capability-picker/CapabilityPicker";
 import { useCanvasCapabilities } from "./capability-picker/useCanvasCapabilities";
@@ -81,6 +82,7 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
   const [viewMode, setViewMode] = useState<"goal" | "expert">(() =>
     typeof window !== "undefined" && window.localStorage.getItem(`task-world-view:${graphId}`) === "goal" ? "goal" : "expert",
   );
+  const taskView = useContentTransition<HTMLDivElement>(viewMode);
   const panelTrigger = useRef<HTMLElement | null>(null);
   const changePanel = useCallback((panel: StudioPanel) => {
     if (panel) panelTrigger.current = document.activeElement as HTMLElement;
@@ -327,7 +329,7 @@ function TaskWorldSession({ graphId, onBack }: { graphId: string; onBack?: () =>
       ))}
       {proofError && <p className="goal-tracking-notice text-[var(--danger)]" role="alert">目标状态同步失败：{proofError}</p>}
       {error && detail && <p className="goal-tracking-notice text-[var(--danger)]" role="alert">任务图状态同步失败：{error.message}。下方为上次读取的记录。</p>}
-      <div className="studio-workspace task-world-layout">
+      <div ref={taskView} className="studio-workspace task-world-layout">
       {(eventWarning || (saveError && activePanel !== "inspector")) && <div className="studio-notices">
         {eventWarning && <p className="studio-event-warning" role="status">实时事件暂不可用：{eventWarning}</p>}
         {saveError && activePanel !== "inspector" && <p className="studio-command-error" role="alert">{saveError.message}</p>}

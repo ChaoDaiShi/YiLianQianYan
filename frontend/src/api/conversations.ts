@@ -69,3 +69,7 @@ export async function deleteConversation(id: string): Promise<{ status: string }
   if (!result.ok) throw new Error(result.error);
   return result.data;
 }
+export async function renameConversation(id: string, title: string): Promise<void> {
+  const result = await requestResult("PUT", `/api/conversations/${encodeURIComponent(id)}`, { title });
+  if (!result.ok) throw new Error(result.error);
+}

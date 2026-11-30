@@ -1,0 +1,121 @@
+/* Navigation uses opacity so headings and controls keep their geometry. */
+.ui-detail-menu[open] > :not(summary),
+.ui-disclosure[open] > :not(summary) {
+  animation: ui-surface-in var(--motion-fast, 140ms) ease-out;
+}
+@keyframes ui-surface-in {
+  from { opacity: .65; }
+  to { opacity: 1; }
+}
+
+.ui-tabs {
+  position: relative;
+  isolation: isolate;
+}
+
+.ui-tabs-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--tab-width, 0px);
+  height: var(--tab-height, 0px);
+  translate: var(--tab-x, 0px) var(--tab-y, 0px);
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.ui-tabs[data-indicator-ready] > .ui-tabs-indicator {
+  visibility: visible;
+  transition:
+    translate var(--motion-normal, 220ms) var(--ease-ripple, ease-out),
+    width var(--motion-normal, 220ms) var(--ease-ripple, ease-out);
+}
+
+.ui-tabs-segment > .ui-tabs-indicator {
+  border-radius: var(--radius-sm);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / .08));
+}
+
+.ui-tabs-underline > .ui-tabs-indicator {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-primary);
+}
+
+.ui-tabs > [role="tab"] {
+  font-weight: 500;
+}
+
+.ui-tabs > [role="tab"] > .ui-tab-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-tabs-segment[data-indicator-ready] > [role="tab"][aria-selected="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.ui-disclosure > summary {
+  min-width: 0;
+  transition: background-color var(--motion-fast, 140ms), color var(--motion-fast, 140ms);
+}
+
+@supports selector(details::details-content) and (interpolate-size: allow-keywords) {
+  .ui-disclosure { interpolate-size: allow-keywords; }
+  .ui-disclosure::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      block-size var(--motion-normal, 220ms) var(--ease-ripple, ease-out),
+      opacity var(--motion-fast, 140ms) ease-out,
+      content-visibility var(--motion-normal, 220ms) allow-discrete;
+  }
+  .ui-disclosure[open]::details-content { block-size: auto; opacity: 1; }
+  .ui-disclosure[open] > :not(summary) { animation: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-tabs > *, .ui-detail-menu > :not(summary), .ui-disclosure > *,
+  .ui-disclosure::details-content {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.ui-drawer-motion {
+  --history-ease: cubic-bezier(.2, .75, .25, 1);
+  z-index: var(--z-dropdown-popover, 60);
+  transition: visibility 0s;
+}
+
+.ui-drawer-motion[data-open="false"] {
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: var(--motion-normal, 220ms);
+}
+
+.ui-drawer-motion .ui-dialog-scrim {
+  transition: opacity var(--motion-normal, 220ms) var(--history-ease);
+}
+
+.ui-drawer-motion .ui-drawer-motion-panel {
+  transition: transform var(--motion-normal, 220ms) var(--history-ease);
+}
+
+.ui-drawer-motion[data-open="false"] .ui-dialog-scrim { opacity: 0; }
+.ui-drawer-motion[data-open="false"][data-side="left"] .ui-drawer-motion-panel { transform: translateX(-100%); }
+.ui-drawer-motion[data-open="false"][data-side="right"] .ui-drawer-motion-panel { transform: translateX(100%); }
+
+/* Editors and connection dialogs may unmount on close. Give their opening a matching fade. */
+.ui-drawer-enter > .ui-dialog-scrim, .ui-drawer-enter-panel {
+  animation: ui-surface-in var(--motion-fast, 140ms) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-drawer-motion, .ui-drawer-motion *, .ui-drawer-enter > .ui-dialog-scrim, .ui-drawer-enter-panel {
+    animation: none !important;
+    transition: none !important;
+  }
+}

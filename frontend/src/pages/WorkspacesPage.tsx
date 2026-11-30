@@ -13,6 +13,7 @@ import {
   ConfirmDialog,
   showToast,
 } from "../components/ui";
+import { closeDetailsOnEscape, useContentTransition, usePanelScroll } from "../components/ui/surfaceMotion";
 import PageShell from "../components/layout/PageShell";
 import {
   type Workspace,
@@ -44,7 +45,9 @@ export default function WorkspacesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const viewingArchive = searchParams.get("view") === "archived";
   const activeTab = viewingArchive ? "workspaces-archived" : "workspaces-active";
+  const workspaceResults = useContentTransition<HTMLElement>(activeTab);
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
+  const workspaceScroll = usePanelScroll<HTMLDivElement>(activeTab, workspaces !== null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -171,6 +174,7 @@ export default function WorkspacesPage() {
 
   function changeTab(tab: string) {
     if (tab === activeTab) return;
+    workspaceScroll.remember();
     setSelection(null);
     setSelectionReview(null);
     setBatchError(null);
@@ -259,7 +263,7 @@ export default function WorkspacesPage() {
           onChange={event => updateSelection(event.target.checked
             ? [...selectedIds, workspace.id]
             : [...selectedIds].filter(id => id !== workspace.id))}
-        /> : <details className="workspace-row-menu">
+        /> : <details className="workspace-row-menu ui-detail-menu" onKeyDown={closeDetailsOnEscape}>
         <summary aria-label={"管理 " + workspace.name}><MoreHorizontal size={19} /></summary>
         <div>
           <Link to={`${path}?edit=1`}>编辑空间</Link>
@@ -319,12 +323,12 @@ export default function WorkspacesPage() {
         </div>
       }
     >
-      <div className="workspace-overview-scroll scrollbar-thin"><div className="workspace-overview-content">
+      <div className="workspace-overview-chrome"><div className="workspace-overview-content">
         <div className="workspace-overview-toolbar">
         <Tabs
           tabs={[
-            { id: "workspaces-active", label: "使用中", badge: workspaces && <span aria-hidden="true">{activeWorkspaces.length}</span>, panelId: "workspaces-panel", disabled: batchBusy },
-            { id: "workspaces-archived", label: "已归档", badge: workspaces && <span aria-hidden="true">{archivedWorkspaces.length}</span>, panelId: "workspaces-panel", disabled: batchBusy },
+            { id: "workspaces-active", label: "使用中", badge: <span className="workspace-tab-count" aria-hidden="true">{workspaces ? activeWorkspaces.length : "–"}</span>, panelId: "workspaces-panel", disabled: batchBusy },
+            { id: "workspaces-archived", label: "已归档", badge: <span className="workspace-tab-count" aria-hidden="true">{workspaces ? archivedWorkspaces.length : "–"}</span>, panelId: "workspaces-panel", disabled: batchBusy },
           ]}
           activeId={activeTab}
           onChange={changeTab}
@@ -378,7 +382,9 @@ export default function WorkspacesPage() {
         )}
 
         {defaultError && <p className="text-sm text-[var(--danger-fg)]" role="alert">{defaultError}</p>}
-        <section role="tabpanel" id="workspaces-panel" aria-labelledby={`tab-${activeTab}`}>
+      </div></div>
+      <div ref={workspaceScroll.ref} className="workspace-overview-scroll scrollbar-thin"><div className="workspace-overview-content">
+        <section ref={workspaceResults} role="tabpanel" id="workspaces-panel" aria-labelledby={`tab-${activeTab}`}>
         {workspaces === null && error ? null : workspaces === null ? (
           <div className="workspace-project-grid" aria-busy="true">
             {Array.from({ length: 4 }).map((_, index) => (

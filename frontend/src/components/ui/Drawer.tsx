@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { cn } from "./cn";
 import { useDialogFocusLifecycle } from "./useDialogFocusLifecycle";
+import "./surfaceMotion.css";
 
 export interface DrawerProps {
   open: boolean;
@@ -10,6 +12,8 @@ export interface DrawerProps {
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement>;
   showHeader?: boolean;
+  animated?: boolean;
+  id?: string;
   className?: string;
   width?: number;
   resizable?: boolean;
@@ -28,6 +32,8 @@ export default function Drawer({
   onClose,
   returnFocusRef,
   showHeader = true,
+  animated = false,
+  id,
   className,
   width,
   resizable = false,
@@ -105,7 +111,7 @@ export default function Drawer({
     }
   };
 
-  if (!open) return null;
+  if (!open && !animated) return null;
 
   const showHandle = resizable && !!onWidthChange && !isNarrow;
 
@@ -113,23 +119,27 @@ export default function Drawer({
     ? `min(${width}px, calc(100vw - 16px))`
     : "min(88vw, 360px)";
 
-  return (
-    <div className="fixed inset-0 z-[var(--z-rail-drawer,50)] flex" role="presentation">
+  const content = (
+    <div className={cn("fixed inset-0 z-[var(--z-rail-drawer,50)] flex", animated ? "ui-drawer-motion" : "ui-drawer-enter")}
+      data-open={open} data-side={side} role="presentation" aria-hidden={!open}
+      ref={element => { if (element) element.inert = !open; }}>
       <div
         className="ui-dialog-scrim absolute inset-0"
         aria-hidden="true"
         onClick={onClose}
       />
       <div
+        id={id}
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={open}
         aria-label={title}
         tabIndex={-1}
         style={{ width: resolvedWidthStyle }}
         className={cn(
           "shadow-float-token relative z-10 flex h-full flex-col border-[var(--border-soft)] bg-[var(--surface-solid)] text-[var(--text)] outline-none transition-[background-color,border-color,box-shadow] duration-[var(--motion-fast)]",
           side === "left" ? "mr-auto border-r" : "ml-auto border-l",
+          animated ? "ui-drawer-motion-panel" : "ui-drawer-enter-panel",
           className
         )}
         onClick={(event) => event.stopPropagation()}
@@ -175,4 +185,5 @@ export default function Drawer({
       </div>
     </div>
   );
+  return animated && typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import conversationApiSource from "../../api/conversations.ts?raw";
 import chatPageSource from "../../pages/ChatPage.tsx?raw";
 import chatViewSource from "./ChatView.tsx?raw";
 import chatInputSource from "./ChatInput.tsx?raw";
@@ -46,9 +47,9 @@ describe("Work Package B: Chat Workbench Optimization Contracts", () => {
       expect(conversationSidebarSource).toContain("conversation-row-action");
     });
 
-    it("does not introduce unbacked pin or rename APIs", () => {
-      expect(conversationSidebarSource).not.toContain("置顶");
-      expect(conversationSidebarSource).not.toContain("重命名");
+    it("renames through the existing conversation endpoint", () => {
+      expect(conversationSidebarSource).toContain("await renameConversation(operation.row.id, titleDraft.trim())");
+      expect(conversationApiSource).toContain('requestResult("PUT", `/api/conversations/${encodeURIComponent(id)}`, { title })');
     });
 
     it("handles clipboard copy success ('已复制') and failure ('复制失败')", () => {

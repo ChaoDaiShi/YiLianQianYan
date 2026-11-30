@@ -170,10 +170,15 @@ export async function runWorkbenchRevision7({ page, frontendPort, backendPort, c
     assert.equal(await page.locator(".glass-header").getByRole("button", { name: "Git 文件变更", exact: true }).count(), 1);
     assert.equal(await gitToggle.getAttribute("aria-pressed"),"false");
     assert.equal(await page.locator("#chat-execution-panel").count(),0);
-    const layout=await page.locator(".ui-opt-chat").evaluate(el=>{const chat=el.querySelector(".chat-region");const parent=el.getBoundingClientRect(),box=chat.getBoundingClientRect();return {tracks:getComputedStyle(el).gridTemplateColumns,rightGap:parent.right-box.right,width:box.width};});
-    assert.ok(layout.rightGap<=1,JSON.stringify(layout));
+    const layout = await page.locator(".ui-opt-chat").evaluate(el => {
+      const parent = el.getBoundingClientRect();
+      const box = el.querySelector(".chat-region").getBoundingClientRect();
+      return { tracks: getComputedStyle(el).gridTemplateColumns, leftGap: box.left - parent.left,
+        rightGap: parent.right - box.right, width: box.width };
+    });
+    assert.ok(layout.leftGap <= 1 && layout.rightGap <= 1, JSON.stringify(layout));
     assert.equal(await page.locator(".ui-opt-chat").getAttribute("data-history-collapsed"), "true");
-    assert.equal(layout.tracks.split(" ").length,1);
+    assert.equal(layout.tracks.split(" ").filter(track => Number.parseFloat(track) > 1).length, 1);
     facts.layout=layout;facts.checks.push("work_mode_keeps_git_collapsed_and_no_right_reserved_gap");
     await screenshot("chat-no-right-gap");
     const gitRequests=[];const trackGit=request=>{if(new URL(request.url()).pathname==="/api/workspace-git")gitRequests.push(request.url());};page.on("request",trackGit);

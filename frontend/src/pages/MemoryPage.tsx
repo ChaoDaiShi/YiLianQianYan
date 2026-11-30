@@ -1,5 +1,5 @@
 import WorkspaceIcon from "../components/ui/WorkspaceIcon";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronDown, Clock3, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import type { MemoryRecord } from "../api/client";
@@ -9,6 +9,7 @@ import MemoryNetwork from "../features/memory/MemoryNetwork";
 import { MemoryIndexControls } from "../features/memory/MemoryIndexControls";
 import { MemorySearchDialog } from "../features/memory/MemorySearchDialog";
 import { useMemoryStore } from "../stores/memoryStore";
+import { closeDetailsOnEscape, useContentTransition, usePanelScroll } from "../components/ui/surfaceMotion";
 import PageShell from "../components/layout/PageShell";
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Modal, Select, Skeleton, Tabs, Textarea } from "../components/ui";
 import { knowledgeDocumentForMemory } from "../features/memory/knowledgeMemory";
@@ -91,6 +92,7 @@ export default function MemoryPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [withdrawnError, setWithdrawnError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const memorySearch = useRef<HTMLInputElement>(null);
   const [filterCategory, setFilterCategory] = useState("");
   const [filterSource, setFilterSource] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -264,6 +266,9 @@ export default function MemoryPage() {
     }
   };
 
+  const memoryPanel = useContentTransition<HTMLDivElement>(layer === "long" ? layer + view + presentation : layer);
+  const memoryScroll = usePanelScroll<HTMLElement>(view, layer === "long" && presentation === "list" && !listLoading);
+
   return (
     <PageShell
       title="记忆"
@@ -274,8 +279,9 @@ export default function MemoryPage() {
     >
       <div className="management-memory-workspace">
         <div className="memory-layer-navigation">
-          <Tabs tabs={[...MEMORY_LAYERS]} activeId={layer} onChange={id => { setLayer(id as MemoryLayer); setDetailOpen(false); }} variant="segment" size="sm" aria-label="记忆层级" />
+          <Tabs tabs={[...MEMORY_LAYERS]} activeId={layer} onChange={id => { memoryScroll.remember(); setLayer(id as MemoryLayer); setDetailOpen(false); }} variant="segment" size="sm" aria-label="记忆层级" />
         </div>
+        <div ref={memoryPanel} className="memory-layer-panel">
         {layer === "recent" || layer === "journal" ? <MemoryActivityView key={layer} recent={layer === "recent"} onReview={() => setLayer("candidates")} onPromoted={() => { setLayer("long"); setView("active"); }} onPurged={id => {
           setWithdrawn(records => records.filter(record => record.id !== id));
           if (linkedId === id) closeLinked();
@@ -290,12 +296,12 @@ export default function MemoryPage() {
         <div className="memory-page-toolbar">
           <div className="memory-search-field management-memory-search">
             <Search className="h-4 w-4 shrink-0 text-[var(--text-faint)]" />
-            <input aria-label="搜索记忆" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索记忆…" />
-            {search && <button type="button" onClick={() => setSearch("")} aria-label="清除记忆搜索" className="memory-clear-search"><X className="h-3.5 w-3.5" /></button>}
+            <input ref={memorySearch} aria-label="搜索记忆" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索记忆…" />
+            <button type="button" onClick={() => { setSearch(""); memorySearch.current?.focus(); }} aria-label="清除记忆搜索" className={`memory-clear-search${search ? "" : " invisible"}`} disabled={!search}><X className="h-3.5 w-3.5" /></button>
           </div>
           <div className="management-status-tabs" aria-label="记忆状态">
-            <button type="button" aria-pressed={view === "active"} onClick={() => setView("active")}>当前可用</button>
-            <button type="button" aria-pressed={view === "withdrawn"} onClick={() => setView("withdrawn")}>已撤回</button>
+            <button type="button" aria-pressed={view === "active"} onClick={() => { memoryScroll.remember(); setView("active"); }}>当前可用</button>
+            <button type="button" aria-pressed={view === "withdrawn"} onClick={() => { memoryScroll.remember(); setView("withdrawn"); }}>已撤回</button>
           </div>
           <div className="management-status-tabs" aria-label="记忆显示方式">
             <button type="button" aria-pressed={presentation !== "people" && presentation !== "list"} onClick={() => setPresentation("network")}>关系图谱</button>
@@ -305,16 +311,11 @@ export default function MemoryPage() {
           <div className="memory-category-select"><Select size="sm" aria-label="记忆分类筛选" value={filterCategory} onChange={event => setFilterCategory(event.target.value)} options={[...MEMORY_CATEGORY_OPTIONS]} /></div>
           <Button size="sm" variant="ghost" iconOnly onClick={reload} aria-label="刷新记忆列表"><RefreshCw className="h-4 w-4" /></Button>
           <details
-            className="memory-page-more"
+            className="memory-page-more ui-detail-menu"
             onBlur={event => {
               if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
             }}
-            onKeyDown={event => {
-              if (event.key !== "Escape" || !event.currentTarget.open) return;
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector("summary")?.focus();
-            }}
+            onKeyDown={closeDetailsOnEscape}
           >
             <summary aria-label={filterSource ? "更多，已按来源筛选" : undefined}>更多{filterSource && " · 来源"}<ChevronDown size={14} aria-hidden="true" /></summary>
             <div className="memory-page-more-panel">
@@ -342,10 +343,11 @@ export default function MemoryPage() {
             }}
             onSelect={id => { setSelectedId(id); setDetailOpen(true); }} onReview={() => setLayer("candidates")}
             onAdd={() => setShowAddModal(true)} onClearFilters={handleClearFilters} />
-        ) : <section className="management-memory-list scrollbar-thin" aria-label="记忆列表">
+        ) : <section ref={memoryScroll.ref} className="management-memory-list scrollbar-thin" aria-label="记忆列表">
           {listLoading ? <MemoryListSkeleton /> : listError ? <ErrorState title="记忆暂时无法加载" description={listError} action={<Button variant="secondary" size="sm" onClick={reload}>重试</Button>} /> : memories.length === 0 ? hasActiveFilter ? <EmptyState icon={<WorkspaceIcon name="memory-record" size={24} />} title="没有匹配的记忆记录" description="当前搜索或筛选条件下未找到匹配项。" action={<Button variant="secondary" size="sm" onClick={handleClearFilters}>清除筛选</Button>} /> : <EmptyState icon={<WorkspaceIcon name="memory-record" size={24} />} title="这里暂时还没有记忆记录" description={view === "withdrawn" ? "撤回的记忆会保留在这里，不再用于检索。" : "添加一条记忆，或在对话中明确让小涟记住。"} /> : memories.map(memory => <MemoryRow key={memory.id} memory={memory} selected={memory.id === selectedId} withdrawn={view === "withdrawn"} onSelect={() => { setSelectedId(memory.id); setDetailOpen(true); }} onEdit={() => handleOpenEdit(memory)} onDelete={() => setDeletingMemory(memory)} />)}
         </section>}
         </>}
+        </div>
       </div>
       <Modal open={Boolean(linkedId)} onClose={closeLinked} title="引用记忆与来源" size="lg" footer={<Button variant="secondary" onClick={closeLinked}>关闭</Button>}>
         {linked?.id === linkedId && linked ? <MemoryDetail memory={linked} readOnly onEdit={() => {}} onDelete={() => {}} onChanged={() => {}} />

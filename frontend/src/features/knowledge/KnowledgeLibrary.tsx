@@ -1,3 +1,4 @@
+import { useContentTransition, usePanelScroll } from "../../components/ui/surfaceMotion";
 import WorkspaceIcon from "../../components/ui/WorkspaceIcon";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {useSearchParams} from "react-router-dom";
@@ -36,6 +37,13 @@ export default function KnowledgeLibrary(){
  const searchQuery=query.trim();
  const resultsLoading=searchQuery ? searching : loading;
  const resultsError=searchQuery ? searchError : listError;
+ const resultView = JSON.stringify([collectionId, Boolean(searchQuery)]);
+ const resultTransition = useContentTransition<HTMLDivElement>(resultView);
+ const resultScroll = usePanelScroll<HTMLDivElement>(resultView, !resultsLoading);
+ function selectCollection(id: string) {
+  resultScroll.remember();
+  setCollectionId(id);
+ }
 
  function importFiles(files: File[]) {
   if (!files.length || importing) return;
@@ -73,20 +81,26 @@ export default function KnowledgeLibrary(){
  async function download(){if(!detail)return;try{const blob=await getResourceContent(detail.document.resource_id);const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=detail.document.name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(cause){setDetailError(message(cause));}}
  async function createCollection(){if(!collectionName.trim()||creatingCollection)return;setCreatingCollection(true);setCollectionError("");try{const result=await ensureKnowledgeCollection(collectionName.trim());setCollectionId(result.collection.id);setNewCollectionOpen(false);setCollectionName("");await refresh();}catch(cause){setCollectionError(message(cause));}finally{setCreatingCollection(false);}}
  return <div className="knowledge-library knowledge-collections-layout" onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();importFiles(Array.from(event.dataTransfer.files));}}>
-  <aside className="knowledge-collections" aria-label="知识集合"><h2>我的集合</h2><button type="button" aria-current={!collectionId?"page":undefined} onClick={()=>setCollectionId("")}><WorkspaceIcon name="knowledge-base" size={20}/><span>全部资料</span></button>{collections.map(collection=><button type="button" key={collection.id} aria-current={collectionId===collection.id?"page":undefined} onClick={()=>setCollectionId(collection.id)}><FolderOpen size={17}/><span>{collection.name}</span><small>{collection.document_count}</small></button>)}<Button variant="ghost" onClick={()=>{setCollectionError("");setNewCollectionOpen(true);}}><Plus size={15}/>新建集合</Button></aside>
+  <aside className="knowledge-collections" aria-label="知识集合">
+    <div className="knowledge-collections-header"><h2>我的集合</h2><Button size="sm" iconOnly variant="ghost" aria-label="新建集合" title="新建集合" onClick={()=>{setCollectionError("");setNewCollectionOpen(true);}}><Plus size={17}/></Button></div>
+    <div className="knowledge-collection-list scrollbar-thin">
+      <button type="button" aria-current={!collectionId?"page":undefined} onClick={()=>selectCollection("")}><WorkspaceIcon name="knowledge-base" size={17}/><span>全部资料</span></button>
+      {collections.map(collection=><button type="button" key={collection.id} title={collection.name} aria-current={collectionId===collection.id?"page":undefined} onClick={()=>selectCollection(collection.id)}><FolderOpen size={17} aria-hidden="true"/><span>{collection.name}</span><small>{collection.document_count > 999 ? "999+" : collection.document_count}</small></button>)}
+    </div>
+  </aside>
   <div className="knowledge-collection-content">
    <div className="knowledge-library-toolbar">
     <Button size="sm" variant="secondary" className="knowledge-new-collection-mobile" onClick={()=>{setCollectionError("");setNewCollectionOpen(true);}}><Plus size={15}/>新建集合</Button>
-    <Button size="sm" onClick={()=>importing ? imports.setOpen(true) : setImportPickerOpen(true)}><Upload size={15}/>{importing ? "查看导入进度" : "导入资料"}</Button>
+    <Button size="sm" className="knowledge-import-action" onClick={()=>importing ? imports.setOpen(true) : setImportPickerOpen(true)}><Upload size={15}/>{importing ? "查看导入进度" : "导入资料"}</Button>
     <Button size="sm" variant="secondary" onClick={()=>{setBuildId(undefined);setBuildOpen(true);}}><Sparkles size={15}/>AI 构建知识</Button>
     {!importing && imports.progress.total > 0 && <Button size="sm" variant="ghost" onClick={()=>imports.setOpen(true)}>查看导入结果</Button>}
     <Button size="sm" iconOnly variant="ghost" onClick={()=>void refresh()} aria-label="刷新知识库"><RefreshCw size={15}/></Button>
-    <select aria-label="知识分类" className="knowledge-collection-filter" value={collectionId} onChange={event=>setCollectionId(event.target.value)}><option value="">全部资料</option>{collections.map(collection=><option key={collection.id} value={collection.id}>{collection.name}（{collection.document_count}）</option>)}</select>
+    <select aria-label="知识分类" className="knowledge-collection-filter" value={collectionId} onChange={event=>selectCollection(event.target.value)}><option value="">全部资料</option>{collections.map(collection=><option key={collection.id} value={collection.id}>{collection.name}（{collection.document_count}）</option>)}</select>
     <Input aria-label="搜索知识内容" placeholder="搜索文档内容或名称…" value={query} onChange={event=>setQuery(event.target.value)}/>
     <input ref={fileInput} type="file" accept={KNOWLEDGE_FILE_FORMATS} multiple hidden aria-label="选择知识文档" onChange={event=>{importFiles(Array.from(event.target.files??[]));event.target.value="";}}/>
     <input ref={folderInput} type="file" multiple hidden aria-label="选择知识文件夹" onChange={event=>{importFiles(Array.from(event.target.files??[]));event.target.value="";}}/>
    </div>
-   {!loading && !listError && <div className="knowledge-library-count"><WorkspaceIcon name="knowledge-base" size={20}/>{documents.length} 个文档 · {documents.reduce((count,item)=>count+item.chunk_count,0)} 个知识片段</div>}
+   <div className="knowledge-library-count" aria-hidden={loading || !!listError}><WorkspaceIcon name="knowledge-base" size={20}/><span>{loading || listError ? "" : `${documents.length} 个文档 · ${documents.reduce((count,item)=>count+item.chunk_count,0)} 个知识片段`}</span></div>
    {removeError && <p role="alert" className="knowledge-library-error">{removeError}</p>}
    <KnowledgeImportDialog
     open={imports.open}
@@ -98,7 +112,7 @@ export default function KnowledgeLibrary(){
     progress={imports.progress}
     onStop={imports.requestStop}
    />
-   <div className="knowledge-library-scroll">
+   <div ref={resultScroll.ref} className="knowledge-library-scroll"><div ref={resultTransition}>
     {resultsLoading ? <p role="status">{searchQuery ? "正在检索…" : "正在读取知识库…"}</p> : resultsError ?
      <ErrorState
       title={searchQuery ? "知识检索失败" : "知识库暂时无法加载"}
@@ -112,7 +126,7 @@ export default function KnowledgeLibrary(){
     ) : documents.length ? (
      <div className="knowledge-documents">{documents.map(item=><article className="knowledge-document" key={item.id}><FileText size={22}/><button className="knowledge-document-open" onClick={()=>setSelected(item.id)}><strong>{item.name}</strong><span>{item.char_count.toLocaleString()} 字符 · {item.chunk_count} 个知识片段 · {new Date(item.created_at).toLocaleDateString()}</span>{(membershipByDocument.get(item.id)||[]).filter(membership=>!collectionId||membership.collection_id===collectionId).map(membership=><small className="knowledge-document-folders" key={`${membership.collection_id}:${membership.relative_path}`}>{membership.relative_path}</small>)}</button><Button size="sm" variant="ghost" aria-label={`移出知识库 ${item.name}`} onClick={()=>{setRemoveError("");setRemove(item);}}><Trash2 size={15}/></Button></article>)}</div>
     ) : <EmptyState icon={<WorkspaceIcon name="knowledge-base" size={28}/>} title="导入第一份知识文档" description="使用上方的导入入口，或将资料拖入此处。"/>}
-   </div>
+   </div></div>
   <Modal open={Boolean(selected)} onClose={()=>{setSelected(null);setParams({});}} title={detail?.document.name??"知识文档"} size="lg" footer={detail&&<>{detail.build_id&&<Button variant="secondary" onClick={()=>{setBuildId(detail.build_id!);setSelected(null);setBuildOpen(true);}}>查看知识结构与来源</Button>}<Button variant="secondary" onClick={()=>void download()}><Download size={15}/>下载原文件</Button></>}>
    {detailError?<p role="alert" className="knowledge-library-error">{detailError}</p>:detail?<KnowledgeDocumentReader key={detail.document.id} detail={detail} anchor={sourceAnchor}/>:<p role="status">正在读取文档内容…</p>}
   </Modal>

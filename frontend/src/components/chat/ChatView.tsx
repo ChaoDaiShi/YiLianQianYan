@@ -55,6 +55,8 @@ interface ChatViewProps {
   showConversationToggle: boolean;
   showExecutionToggle: boolean;
   conversationToggleRef?: RefObject<HTMLButtonElement>;
+  conversationHistoryOpen?: boolean;
+  conversationTitle?: string;
   executionToggleRef?: RefObject<HTMLButtonElement>;
   onToggleConversations: () => void;
   onToggleExecution: () => void;
@@ -90,6 +92,8 @@ export default function ChatView({
   showConversationToggle,
   showExecutionToggle,
   conversationToggleRef,
+  conversationHistoryOpen,
+  conversationTitle,
   executionToggleRef,
   onToggleConversations,
   onToggleExecution,
@@ -501,7 +505,7 @@ export default function ChatView({
               onClick={() => setOutputsConversation(currentConvId)} aria-label="成果" title="查看当前对话成果"><FolderOpen size={14} aria-hidden="true"/><span className="chat-header-action-label">成果</span></button>}
             {headerActions}
           </>}
-          title={runtime.conversation?.title || "智能工作台"}
+          title={conversationTitle || runtime.conversation?.title || "智能工作台"}
           connection={runState.connection}
           activeWorkflow={activeWorkflow}
           workflows={allWorkflows}
@@ -509,6 +513,7 @@ export default function ChatView({
           showConversationToggle={showConversationToggle}
           showExecutionToggle={showExecutionToggle}
           conversationToggleRef={conversationToggleRef}
+          conversationHistoryOpen={conversationHistoryOpen}
           executionToggleRef={executionToggleRef}
           onToggleConversations={onToggleConversations}
           onToggleExecution={onToggleExecution}

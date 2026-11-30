@@ -24,6 +24,7 @@ interface ChatHeaderProps {
   showConversationToggle: boolean;
   showExecutionToggle: boolean;
   conversationToggleRef?: RefObject<HTMLButtonElement>;
+  conversationHistoryOpen?: boolean;
   executionToggleRef?: RefObject<HTMLButtonElement>;
   onToggleConversations: () => void;
   onToggleExecution: () => void;
@@ -54,6 +55,7 @@ export default function ChatHeader({
   showConversationToggle,
   showExecutionToggle,
   conversationToggleRef,
+  conversationHistoryOpen,
   executionToggleRef,
   onToggleConversations,
   onToggleExecution,
@@ -79,7 +81,9 @@ export default function ChatHeader({
           onClick={onToggleConversations}
           className="shrink-0 rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--panel-hover)] hover:text-[var(--text)]"
           aria-label="打开任务列表"
-          title="打开任务列表"
+          aria-controls={conversationHistoryOpen === undefined ? undefined : "chat-history-panel"}
+          aria-expanded={conversationHistoryOpen}
+          title={conversationHistoryOpen ? "收起任务列表" : "打开任务列表"}
         >
           <PanelLeft className="h-4 w-4" />
         </button>

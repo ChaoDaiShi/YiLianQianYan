@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Check, Clipboard, Copy, Download, Pause, Play, RefreshCw, ScrollText, Trash2 } from "lucide-react";
 import { getLogs, type LogEntry } from "../api/client";
 import {
@@ -15,6 +15,7 @@ import {
   CodeBlock,
   Tabs,
 } from "../components/ui";
+import { closeDetailsOnEscape, useContentTransition } from "../components/ui/surfaceMotion";
 import PageShell from "../components/layout/PageShell";
 import { formatLogLevel, formatLogTimestamp } from "../components/system";
 import ToolDiagnosticsPanel from "../features/logs/ToolDiagnosticsPanel";
@@ -106,6 +107,8 @@ export default function LogsPage() {
   const logActions = useRef<HTMLDetailsElement>(null);
   const [activeLogIndex, setActiveLogIndex] = useState<number>(-1);
   const listRef = useRef<HTMLDivElement>(null);
+  const logPanel = useContentTransition<HTMLDivElement>(activeView);
+  const readingPosition = useRef(0);
 
   const fetchLogs = useCallback(async (force = false) => {
     if (activeView !== "system" || (paused && !force)) return;
@@ -139,7 +142,11 @@ export default function LogsPage() {
 
   useEffect(() => {
     if (autoScroll && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [entries, autoScroll]);
+  }, [activeView, entries, autoScroll]);
+
+  useLayoutEffect(() => {
+    if (listRef.current && !autoScroll) listRef.current.scrollTop = readingPosition.current;
+  }, [activeView]);
 
   const visibleEntries = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -149,6 +156,7 @@ export default function LogsPage() {
 
   const handleFilterChange = (setter: (value: string) => void, value: string) => {
     setter(value);
+    readingPosition.current = 0;
     setEntries([]);
     setTotal(0);
     setLoadError("");
@@ -157,6 +165,7 @@ export default function LogsPage() {
   const handleScroll = () => {
     if (!listRef.current) return;
     const element = listRef.current;
+    readingPosition.current = element.scrollTop;
     setAutoScroll(element.scrollHeight - element.scrollTop - element.clientHeight < 40);
   };
 
@@ -233,7 +242,7 @@ export default function LogsPage() {
             {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
             {paused ? "继续" : "暂停"}
           </Button>
-          <details ref={logActions} className="relative text-sm">
+          <details ref={logActions} className="relative text-sm ui-detail-menu" onKeyDown={closeDetailsOnEscape}>
             <summary className="focus-ring-token cursor-pointer rounded-md border border-[var(--border-soft)] bg-[var(--surface-solid)] px-2 py-1.5">更多操作</summary>
             <div className="glass-popup absolute right-0 top-full z-10 mt-1 grid w-max gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-solid)] p-1.5 shadow-lg">
               <Button variant="ghost" size="sm" disabled={!visibleEntries.length} onClick={() => {
@@ -251,8 +260,8 @@ export default function LogsPage() {
       ) : undefined}
     >
       <div className="shrink-0 px-4 pt-3"><Tabs tabs={[{ id: "tools", label: "工具执行", panelId: false }, { id: "system", label: "系统日志", panelId: false }]} activeId={activeView} onChange={id => { setActiveView(id); setSelectedEntry(null); }} /></div>
-      {activeView === "tools" ? <ToolDiagnosticsPanel /> : <>
-      <div className="system-logs-surface relative min-h-0 flex-1 overflow-hidden px-4 pb-4 pt-3 flex flex-col gap-3">
+      {activeView === "tools" ? <div className="flex min-h-0 flex-1 flex-col" ref={logPanel}><ToolDiagnosticsPanel /></div> : <>
+      <div ref={logPanel} className="system-logs-surface relative min-h-0 flex-1 overflow-hidden px-4 pb-4 pt-3 flex flex-col gap-3">
         {/* Streamlined search and filter bar inside body */}
         <div className="system-logs-toolbar flex flex-wrap items-center gap-2.5 shrink-0 pb-1">
           <Input

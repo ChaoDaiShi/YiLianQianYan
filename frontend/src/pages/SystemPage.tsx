@@ -120,7 +120,7 @@ export default function SystemPage() {
           </div>
         ) : null}
 
-        <details className="preview-monitor-details"><summary>设备资源与运行详情</summary>
+        <details className="preview-monitor-details ui-disclosure"><summary>设备资源与运行详情</summary>
         {loading && !data ? (
           <div className="system-monitor-stack" aria-label="正在加载系统状态">
             <SystemSection title="系统资源">
